@@ -483,6 +483,7 @@ export default defineConfig(({ mode }) => {
       },
       VitePWA({
         registerType: 'autoUpdate',
+        useCredentials: isDev,
         devOptions: {
           // Disable dev SW: the fake workbox SW (skipWaiting+clientsClaim) was
           // claiming clients mid-session during Vite HMR, causing remounts,
@@ -504,7 +505,7 @@ export default defineConfig(({ mode }) => {
           'dev-logo.png',
         ],
         manifest: {
-          id: '/',
+          id: isDev ? '/?app=gtar-dev' : '/',
           scope: '/',
           name: isDev ? 'GTAR-Dev Live Stage Companion' : 'GTAR Live Stage Companion',
           short_name: isDev ? 'GTAR-Dev' : 'GTAR',

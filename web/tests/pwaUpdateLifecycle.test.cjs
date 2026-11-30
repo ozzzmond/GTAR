@@ -106,3 +106,38 @@ test('PWA Config: autoUpdate, skipWaiting, clientsClaim, and cleanupOutdatedCach
   assert.ok(viteConfig.includes('cleanupOutdatedCaches: true'), 'workbox must maintain cleanupOutdatedCaches: true')
   assert.ok(viteConfig.includes("navigateFallback: '/index.html'"), 'workbox must maintain navigateFallback')
 })
+
+test('PWA #664: Cloudflare DEV uses a credentialed static manifest with its existing app ID', async t => {
+  const saved = { ...process.env }
+  t.after(() => { process.env = saved })
+
+  process.env.CF_PAGES = '1'
+  process.env.CF_PAGES_BRANCH = 'dev'
+  // Keep build provenance verification offline in this test.
+  process.env.CF_PAGES_COMMIT_SHA = '0'.repeat(40)
+  delete process.env.VITE_APP_ENV
+  delete process.env.GTAR_VALIDATE_SHA
+
+  const { resolveConfig } = await import('vite')
+  const loadManifest = async () => {
+    const config = await resolveConfig({ root: webRoot, mode: 'production' }, 'build')
+    const pwa = config.plugins.find(plugin => plugin.name === 'vite-plugin-pwa').api
+    const asset = pwa.generateBundle({})['manifest.webmanifest']
+    return { link: pwa.webManifestData(), manifest: JSON.parse(asset.source) }
+  }
+
+  const dev = await loadManifest()
+  assert.equal(dev.link.href, '/manifest.webmanifest')
+  assert.match(dev.link.toLinkTag(), /crossorigin="use-credentials"/)
+  assert.equal(dev.manifest.id, '/?app=gtar-dev')
+  assert.equal(dev.manifest.start_url, '/')
+  assert.equal(dev.manifest.scope, '/')
+  assert.equal(dev.manifest.display, 'standalone')
+  assert.deepEqual([...new Set(dev.manifest.icons.map(icon => icon.src))], ['/pwa-192x192.png', '/pwa-512x512.png'])
+
+  process.env.CF_PAGES_BRANCH = 'fix/preview'
+  const preview = await loadManifest()
+  assert.doesNotMatch(preview.link.toLinkTag(), /crossorigin/)
+  assert.equal(preview.manifest.id, '/')
+  assert.equal(preview.manifest.scope, '/')
+})
