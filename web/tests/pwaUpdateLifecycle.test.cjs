@@ -57,14 +57,15 @@ test('PWA update: the one page reload is user-started and Stage-guarded', () => 
   assert.deepEqual(filesMatching(/location\s*\.\s*reload/), ['src/utils/pwaUpdate.ts'], 'page reload outside utils/pwaUpdate.ts')
   const updateCode = fs.readFileSync(path.join(webRoot, 'src/utils/pwaUpdate.ts'), 'utf8')
   assert.equal(updateCode.split('location.reload').length, 2, 'pwaUpdate.ts reloads from one place')
+  assert.equal(updateCode.split('registration.update()').length, 2, 'native update runs from one shared guarded place')
   assert.ok(
-    updateCode.includes("if ((deps.stageActive ?? isStageActive)()) return result('next-launch')\n    ;(deps.reload ?? (() => window.location.reload()))()"),
+    updateCode.includes("if ((deps.stageActive ?? isStageActive)()) return result('next-launch')\n    ;(deps.reload ?? reloadPage)()"),
     'the reload must sit directly behind the Stage guard',
   )
   for (const check of ["window.location.pathname.includes('/stage')", "window.location.search.includes('view=present')", "window.location.hash.includes('present')", '__GTAR_STAGE_ACTIVE__']) {
     assert.ok(updateCode.includes(check), `isStageActive must keep the ${check} check`)
   }
-  assert.ok(updateCode.includes('await registration.update()'), 'the check must ask the worker to update')
+  assert.ok(updateCode.includes('await runNativeUpdate(registration)'), 'the check must ask the worker to update')
   assert.ok(updateCode.includes("{ cache: 'no-store', redirect: 'manual' }"), 'release.json must bypass caches and never follow a redirect')
   assert.ok(updateCode.includes('`/release.json?check=${now()}`'), 'release.json needs a cache-busting query: older workers precache it')
 })
@@ -86,7 +87,7 @@ test('PWA SW: registerSW provides onNeedReload stage guard without unprompted re
   assert.ok(mainCode.includes('onNeedReload()'), 'main.tsx must define onNeedReload in registerSW options')
   assert.ok(mainCode.includes('isStageActive'), 'onNeedReload must guard active stage presence')
   // #562: the Stage checks moved unchanged to utils/pwaUpdate.ts so About reuses them; main.tsx calls them.
-  assert.ok(mainCode.includes("import { isStageActive } from './utils/pwaUpdate'"), 'main.tsx must use the shared Stage guard')
+  assert.ok(mainCode.includes("import { isStageActive, runStartupAutoUpdate } from './utils/pwaUpdate'"), 'main.tsx must use the shared Stage guard')
   // Linear check (no nested quantifiers): the first statement in onNeedReload, comments skipped, is the Stage early return.
   const needReloadBody = mainCode.slice(mainCode.indexOf('onNeedReload() {') + 'onNeedReload() {'.length)
   const firstStatements = needReloadBody.split('\n').map(line => line.trim()).filter(line => line && !line.startsWith('//')).slice(0, 3).join(' ')
