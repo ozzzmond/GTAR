@@ -50,7 +50,16 @@ export class ExtensionHost {
       scrollFraction < 0 || scrollFraction > 1 || typeof autoscroll.on !== 'boolean' || !Number.isFinite(autoscroll.speed) ||
       !Number.isSafeInteger(setlist.index) || !Number.isSafeInteger(setlist.count) || setlist.index < 0 || setlist.count < 0 ||
       setlist.index >= Math.max(1, setlist.count) || (setlist.id === null) !== (setlist.count === 0) || (setlist.id !== null && (typeof setlist.id !== 'string' || !setlist.id || setlist.id.length > 128))) return
-    this.bandPosition = Object.freeze({ lineIndex, scrollFraction, autoscroll: Object.freeze({ on: autoscroll.on, speed: Math.min(150, Math.max(10, autoscroll.speed)) }),
+    const nextSpeed = Math.min(150, Math.max(10, autoscroll.speed))
+    if (this.bandStage &&
+      this.bandPosition.lineIndex === lineIndex &&
+      this.bandPosition.scrollFraction === scrollFraction &&
+      this.bandPosition.autoscroll.on === autoscroll.on &&
+      this.bandPosition.autoscroll.speed === nextSpeed &&
+      this.bandPosition.setlist.id === setlist.id &&
+      this.bandPosition.setlist.index === setlist.index &&
+      this.bandPosition.setlist.count === setlist.count) return
+    this.bandPosition = Object.freeze({ lineIndex, scrollFraction, autoscroll: Object.freeze({ on: autoscroll.on, speed: nextSpeed }),
       setlist: Object.freeze({ id: setlist.id, index: setlist.index, count: setlist.count }) })
     if (this.bandStage) this.bandStage = { ...this.bandStage, event: Object.freeze({ ...this.bandStage.event, ...this.bandPosition }) }
     this.emitBandStage()
