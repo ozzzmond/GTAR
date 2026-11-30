@@ -232,6 +232,7 @@ New or renamed tests await a human choice of primary category.
 - [backupV2Scale.test.cjs](backupV2Scale.test.cjs)
 - [bandSyncClient520.test.cjs](bandSyncClient520.test.cjs)
 - [bandSyncExtension520.test.cjs](bandSyncExtension520.test.cjs)
+- [bandSyncFollowerImmersive667.test.cjs](bandSyncFollowerImmersive667.test.cjs)
 - [bandSyncHub520.test.cjs](bandSyncHub520.test.cjs)
 - [bandSyncP1c520.test.cjs](bandSyncP1c520.test.cjs)
 - [bandSyncP1f520.test.cjs](bandSyncP1f520.test.cjs)

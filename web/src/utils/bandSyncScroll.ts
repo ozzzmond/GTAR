@@ -1,10 +1,14 @@
 import type { BandSyncState } from './bandSyncProtocol'
 
+export interface BandSyncScrollOptions {
+  getTopOffset?: () => number
+}
+
 // Match the effective bounds in StageView.handleAdjustSpeed (the legacy Stage control handler).
 export const BAND_SYNC_SCROLL_SPEED = Object.freeze({ min: 10, max: 150 })
 export function createBandSyncScroll(viewport: HTMLElement, runtime = {
   frame: (fn: FrameRequestCallback) => requestAnimationFrame(fn), cancel: (id: number) => cancelAnimationFrame(id),
-}) {
+}, options?: BandSyncScrollOptions) {
   let frame: number | null = null, last: number | null = null, speed = 10, max = 0, disposed = false
   const stop = () => {
     if (frame !== null) runtime.cancel(frame)
@@ -29,13 +33,28 @@ export function createBandSyncScroll(viewport: HTMLElement, runtime = {
       // One geometry read batch per STATE; no geometry traversal inside the animation loop.
       max = Math.max(0, viewport.scrollHeight - viewport.clientHeight)
       let top = Math.min(max, Math.max(0, state.scrollFraction * max))
-      const anchor = viewport.querySelector<HTMLElement>(`[data-line-index="${state.lineIndex}"]`)
+      const topOffset = Math.max(0, options?.getTopOffset?.() ?? 0)
+      let anchor: HTMLElement | null = null
+      if (state.activeLineIds?.length) {
+        for (const id of state.activeLineIds) {
+          anchor = viewport.querySelector<HTMLElement>(`[data-line-index="${id}"]`)
+          if (anchor) break
+        }
+      }
+      if (!anchor) anchor = viewport.querySelector<HTMLElement>(`[data-line-index="${state.lineIndex}"]`)
       if (anchor) {
         const rect = anchor.getBoundingClientRect(), viewportTop = viewport.getBoundingClientRect().top
         const anchorTop = rect.top - viewportTop + viewport.scrollTop
         const anchorBottom = rect.bottom - viewportTop + viewport.scrollTop
-        // Different wrapping/viewport sizes can make fractions diverge by more than a screen.
-        if (top < anchorTop - viewport.clientHeight || top > anchorBottom + viewport.clientHeight) top = Math.min(max, Math.max(0, anchorTop))
+        const anchoredTop = Math.min(max, Math.max(0, anchorTop - topOffset))
+        if (topOffset > 0 && state.activeLineIds?.length && !state.autoscroll.on) {
+          const minVisibleTop = topOffset * 0.5
+          const bottomMargin = Math.min(48, viewport.clientHeight * 0.1)
+          if (anchorTop - top < minVisibleTop || anchorBottom - top > viewport.clientHeight - bottomMargin) top = anchoredTop
+        } else if (top < anchorTop - viewport.clientHeight || top > anchorBottom + viewport.clientHeight) {
+          // Different wrapping/viewport sizes can make fractions diverge by more than a screen.
+          top = anchoredTop
+        }
       }
       speed = Math.min(BAND_SYNC_SCROLL_SPEED.max, Math.max(BAND_SYNC_SCROLL_SPEED.min, state.autoscroll.speed))
       if (state.autoscroll.on) {
