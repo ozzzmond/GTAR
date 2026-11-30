@@ -771,13 +771,18 @@ export const StageView: React.FC<StageViewProps> = ({
   // Broadcast scroll position to Stage Cast teleprompter & BandSync when HOST.
   // Also keeps the sub-pixel accumulator in sync after a user manually drags
   // the scroll position (e.g. touch-scroll during autoscroll pause).
+  const liveLyricActiveLineIds = useMemo(() => {
+    if (!liveLyrics.confirmed || liveLyrics.activeLineIds.size === 0) return undefined
+    return [...liveLyrics.activeLineIds].filter(id => Number.isSafeInteger(id) && id >= 0 && id <= 2047).sort((a, b) => a - b)
+  }, [liveLyrics.confirmed, liveLyrics.activeLineIds])
   const publishBandPosition = useCallback((lineIndex: number, scrollFraction: number) => {
     if (!bandSyncEnabled || !bandLeader) return
     const count = isInSetlistMode && activeSetlistId !== null ? activeSetlistSongs.length : 0
     bandHost.publishBandPosition({ lineIndex, scrollFraction: Math.min(1, Math.max(0, scrollFraction)),
       autoscroll: { on: isAutoScrolling, speed: scrollSpeed },
-      setlist: { id: count ? String(activeSetlistId) : null, index: count ? Math.min(count - 1, Math.max(0, activeSetlistSongIndex)) : 0, count } })
-  }, [bandHost, bandSyncEnabled, bandLeader, isInSetlistMode, activeSetlistId, activeSetlistSongs.length, activeSetlistSongIndex, isAutoScrolling, scrollSpeed])
+      setlist: { id: count ? String(activeSetlistId) : null, index: count ? Math.min(count - 1, Math.max(0, activeSetlistSongIndex)) : 0, count },
+      ...(liveLyricActiveLineIds ? { activeLineIds: liveLyricActiveLineIds } : {}) })
+  }, [bandHost, bandSyncEnabled, bandLeader, isInSetlistMode, activeSetlistId, activeSetlistSongs.length, activeSetlistSongIndex, isAutoScrolling, scrollSpeed, liveLyricActiveLineIds])
   const bandLineIndex = useRef(0)
   const bandSongId = useRef(song.id)
   useEffect(() => {

@@ -34,6 +34,7 @@ const { BandSyncHub } = require('../workers/bandSyncBackend.ts')
 const { BandSyncClient } = require('../src/utils/bandSyncClient.ts')
 const { BandSyncRemoteView } = require('../src/components/BandSyncRemoteView.tsx')
 const { createFullscreenController } = require('../src/utils/stagePerformance.ts')
+const { validateBandSyncMessage } = require('../src/utils/bandSyncProtocol.ts')
 
 const leaderCaps = ['net:lan', 'net:https', 'ui:panel', 'events:song', 'events:transpose', 'events:section', 'events:setlist']
 const followerCaps = ['net:https', 'ui:panel', 'events:song', 'events:transpose', 'events:section', 'events:setlist']
@@ -252,19 +253,27 @@ test('BandSyncHub + BandSyncClient relays leader ProPresenter state/content on i
   assert.equal(follower1.getSnapshot().follower?.content?.snapshot.songId, 'song-a')
   assert.equal(follower1.getSnapshot().follower?.leaderOnline, true)
 
-  // Leader advances slide -> follower receives STATE update
+  // Leader advances slide -> follower receives STATE update with activeLineIds
   await new Promise(r => setTimeout(r, 260))
-  leader.publish({ ...stateA0, lineIndex: 1, scrollFraction: 0.6 }, { contentHash: hashA, snapshot: snapA })
+  leader.publish({ ...stateA0, lineIndex: 1, scrollFraction: 0.6, activeLineIds: [1] }, { contentHash: hashA, snapshot: snapA })
   await waitFor(() => follower1.getSnapshot().follower?.state?.lineIndex === 1)
   assert.equal(follower1.getSnapshot().follower?.state?.lineIndex, 1)
   assert.equal(follower1.getSnapshot().follower?.state?.scrollFraction, 0.6)
+  assert.deepEqual(follower1.getSnapshot().follower?.state?.activeLineIds, [1])
 
-  // Late-joining follower receives current slide snapshot immediately
+  // Late-joining follower receives current slide snapshot + activeLineIds immediately
   const follower2 = makeConnectedBandClient(v => follower2Views.push(v))
   await follower2.join('ABCDEFGH')
   await waitFor(() => follower2.getSnapshot().follower?.content?.snapshot?.songId === 'song-a')
   assert.equal(follower2.getSnapshot().follower?.state?.lineIndex, 1)
+  assert.deepEqual(follower2.getSnapshot().follower?.state?.activeLineIds, [1])
   assert.equal(follower2.getSnapshot().follower?.content?.snapshot.songId, 'song-a')
+
+  // Leader clears highlight (blank/unconfirmed slide) -> activeLineIds cleared
+  await new Promise(r => setTimeout(r, 260))
+  leader.publish({ ...stateA0, lineIndex: 1, scrollFraction: 0.6 }, { contentHash: hashA, snapshot: snapA })
+  await waitFor(() => follower1.getSnapshot().follower?.state?.activeLineIds === undefined)
+  assert.equal(follower1.getSnapshot().follower?.state?.activeLineIds, undefined)
 
   // Leader changes song -> follower1 and follower2 receive new song STATE + CONTENT
   await new Promise(r => setTimeout(r, 260))
@@ -447,6 +456,7 @@ test('StageView relays ProPresenter slide navigation (forward/backward) and song
     assert.ok(afterForwardStates.length > beforeSlideStates, 'Forward ProPresenter slide change must publish Band Sync STATE')
     const forwardLine = afterForwardStates.at(-1).payload.state.lineIndex
     assert.ok(forwardLine > 0, `Expected forward lineIndex > 0, got ${forwardLine}`)
+    assert.ok((afterForwardStates.at(-1).payload.state.activeLineIds ?? []).length > 0, 'Forward slide must publish activeLineIds')
 
     // Go backward to Verse 1
     await act(async () => {
@@ -456,6 +466,7 @@ test('StageView relays ProPresenter slide navigation (forward/backward) and song
     const afterBackStates = sockets[0].sent.filter(m => m.type === 'STATE')
     assert.ok(afterBackStates.length > afterForwardStates.length, 'Backward ProPresenter slide change must publish Band Sync STATE')
     assert.ok(afterBackStates.at(-1).payload.state.lineIndex < forwardLine, 'Backward slide should decrease lineIndex')
+    assert.ok((afterBackStates.at(-1).payload.state.activeLineIds ?? []).every(id => id < forwardLine), 'Backward slide should update activeLineIds')
 
     // Duplicate identical position call must not emit duplicate STATE
     const countBeforeDup = sockets[0].sent.filter(m => m.type === 'STATE').length
@@ -465,6 +476,7 @@ test('StageView relays ProPresenter slide navigation (forward/backward) and song
       scrollFraction: lastState.scrollFraction,
       autoscroll: lastState.autoscroll,
       setlist: lastState.setlist,
+      ...(lastState.activeLineIds ? { activeLineIds: lastState.activeLineIds } : {}),
     })
     await act(async () => new Promise(r => setTimeout(r, 300)))
     assert.equal(sockets[0].sent.filter(m => m.type === 'STATE').length, countBeforeDup, 'Duplicate position must not re-broadcast STATE')
@@ -557,6 +569,85 @@ test('Fullscreen policy: BandSyncRemoteView join/updates never auto-request full
     await iosHost.enable('propresenter-follower')
     assert.equal(iosHost.getSnapshot('propresenter-follower').state, 'unavailable')
     iosHost.dispose()
+  } finally {
+    await act(async () => root.unmount())
+    dom.window.close()
+    for (const [key, descriptor] of prior) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor)
+      else delete globalThis[key]
+    }
+  }
+})
+
+test('BandSyncRemoteView renders active lyrics highlight from state.activeLineIds and clears stale highlights on slide clear, offline, or song change', async () => {
+  const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'https://gtar.test', pretendToBeVisual: true })
+  const keys = ['window', 'document', 'HTMLElement', 'Node', 'IS_REACT_ACT_ENVIRONMENT', 'requestAnimationFrame', 'cancelAnimationFrame']
+  const prior = new Map(keys.map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]))
+  for (const [key, value] of Object.entries({
+    window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, Node: dom.window.Node,
+    IS_REACT_ACT_ENVIRONMENT: true, requestAnimationFrame: () => 1, cancelAnimationFrame: () => {},
+  })) Object.defineProperty(globalThis, key, { configurable: true, writable: true, value })
+  dom.window.HTMLElement.prototype.scrollTo = function (v) { this.scrollTop = v.top }
+
+  // Protocol validation for activeLineIds
+  const baseMsg = {
+    version: 1, roomCode: 'ABCDEFGH', type: 'STATE', direction: 'LEADER_TO_SERVER', sequence: 1, timestamp: 0,
+    payload: {
+      state: {
+        songId: 'song-a', contentHash: 'a'.repeat(64), displayTitle: 'Amazing Grace', transposeOffset: 0,
+        effectiveKey: 'G', chordsVisible: true, setlist: { id: 'set-1', index: 0, count: 2 },
+        lineIndex: 0, scrollFraction: 0, autoscroll: { on: false, speed: 10 }, notation: 'chords',
+      },
+    },
+  }
+  assert.equal(validateBandSyncMessage(baseMsg, 'LEADER_TO_SERVER').ok, true)
+  assert.equal(validateBandSyncMessage({ ...baseMsg, payload: { state: { ...baseMsg.payload.state, activeLineIds: [0, 1] } } }, 'LEADER_TO_SERVER').ok, true)
+  assert.equal(validateBandSyncMessage({ ...baseMsg, payload: { state: { ...baseMsg.payload.state, activeLineIds: [-1] } } }, 'LEADER_TO_SERVER').ok, false)
+  assert.equal(validateBandSyncMessage({ ...baseMsg, payload: { state: { ...baseMsg.payload.state, activeLineIds: [2048] } } }, 'LEADER_TO_SERVER').ok, false)
+
+  const makeView = (overrides = {}) => ({
+    roomCode: 'ABCDEFGH', sequence: 1, revoked: false, awaitingSnapshot: false, leaderOnline: true,
+    content: {
+      contentHash: 'a'.repeat(64),
+      snapshot: {
+        songId: 'song-a', displayTitle: 'Amazing Grace',
+        lines: [{ type: 'LYRIC', lyrics: 'Line 0' }, { type: 'LYRIC', lyrics: 'Line 1' }, { type: 'LYRIC', lyrics: 'Line 2' }],
+        chordsVisible: true, transpose: { offset: 0, effectiveKey: 'G' },
+        position: { lineIndex: 0 }, scroll: { top: 0, fraction: 0 }, mode: { columns: 1, notation: 'chords' },
+      },
+    },
+    state: {
+      songId: 'song-a', contentHash: 'a'.repeat(64), displayTitle: 'Amazing Grace', transposeOffset: 0,
+      effectiveKey: 'G', chordsVisible: true, setlist: { id: 'set-1', index: 0, count: 2 },
+      lineIndex: 0, scrollFraction: 0, autoscroll: { on: false, speed: 10 }, notation: 'chords',
+      activeLineIds: [0, 1],
+    },
+    ...overrides,
+  })
+
+  const root = createRoot(dom.window.document.getElementById('root'))
+  const highlighted = () => [...dom.window.document.querySelectorAll('[data-live-lyric="true"]')].map(el => Number(el.getAttribute('data-line-index')))
+  try {
+    await act(async () => root.render(React.createElement(BandSyncRemoteView, { view: makeView() })))
+    assert.deepEqual(highlighted(), [0, 1])
+
+    // Slide advances to line 2
+    await act(async () => root.render(React.createElement(BandSyncRemoteView, {
+      view: makeView({ sequence: 2, state: { ...makeView().state, lineIndex: 2, activeLineIds: [2] } }),
+    })))
+    assert.deepEqual(highlighted(), [2])
+
+    // Blank / unconfirmed slide clears activeLineIds
+    await act(async () => root.render(React.createElement(BandSyncRemoteView, {
+      view: makeView({ sequence: 3, state: { ...makeView().state, activeLineIds: undefined } }),
+    })))
+    assert.deepEqual(highlighted(), [])
+
+    // Leader offline clears stale highlight
+    await act(async () => root.render(React.createElement(BandSyncRemoteView, {
+      view: makeView({ sequence: 4, leaderOnline: false }),
+    })))
+    assert.deepEqual(highlighted(), [])
   } finally {
     await act(async () => root.unmount())
     dom.window.close()

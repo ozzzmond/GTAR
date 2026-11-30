@@ -45,11 +45,16 @@ export class ExtensionHost {
   }
   publishBandPosition(position: StageSyncPosition) {
     if (!this.isBandSyncActive() || !this.bandLeader) return
-    const { lineIndex, scrollFraction, autoscroll, setlist } = position
+    const { lineIndex, scrollFraction, autoscroll, setlist, activeLineIds } = position
     if (!Number.isSafeInteger(lineIndex) || lineIndex < 0 || lineIndex > 2047 || !Number.isFinite(scrollFraction) ||
       scrollFraction < 0 || scrollFraction > 1 || typeof autoscroll.on !== 'boolean' || !Number.isFinite(autoscroll.speed) ||
       !Number.isSafeInteger(setlist.index) || !Number.isSafeInteger(setlist.count) || setlist.index < 0 || setlist.count < 0 ||
       setlist.index >= Math.max(1, setlist.count) || (setlist.id === null) !== (setlist.count === 0) || (setlist.id !== null && (typeof setlist.id !== 'string' || !setlist.id || setlist.id.length > 128))) return
+    const normalizedIds = Array.isArray(activeLineIds) && activeLineIds.length > 0
+      ? Object.freeze([...new Set(activeLineIds.filter(id => Number.isSafeInteger(id) && id >= 0 && id <= 2047))].slice(0, 256).sort((a, b) => a - b))
+      : undefined
+    const sameIds = (this.bandPosition.activeLineIds?.length ?? 0) === (normalizedIds?.length ?? 0) &&
+      (this.bandPosition.activeLineIds ?? []).every((id, i) => id === normalizedIds?.[i])
     const nextSpeed = Math.min(150, Math.max(10, autoscroll.speed))
     if (this.bandStage &&
       this.bandPosition.lineIndex === lineIndex &&
@@ -58,10 +63,16 @@ export class ExtensionHost {
       this.bandPosition.autoscroll.speed === nextSpeed &&
       this.bandPosition.setlist.id === setlist.id &&
       this.bandPosition.setlist.index === setlist.index &&
-      this.bandPosition.setlist.count === setlist.count) return
+      this.bandPosition.setlist.count === setlist.count &&
+      sameIds) return
     this.bandPosition = Object.freeze({ lineIndex, scrollFraction, autoscroll: Object.freeze({ on: autoscroll.on, speed: nextSpeed }),
-      setlist: Object.freeze({ id: setlist.id, index: setlist.index, count: setlist.count }) })
-    if (this.bandStage) this.bandStage = { ...this.bandStage, event: Object.freeze({ ...this.bandStage.event, ...this.bandPosition }) }
+      setlist: Object.freeze({ id: setlist.id, index: setlist.index, count: setlist.count }),
+      ...(normalizedIds?.length ? { activeLineIds: normalizedIds } : {}) })
+    if (this.bandStage) {
+      const restEvent = { ...this.bandStage.event }
+      delete (restEvent as { activeLineIds?: readonly number[] }).activeLineIds
+      this.bandStage = { ...this.bandStage, event: Object.freeze({ ...restEvent, ...this.bandPosition }) }
+    }
     this.emitBandStage()
   }
   isBandSyncActive = () => ['active', 'offline'].includes(this.getSnapshot('band-sync').state)
