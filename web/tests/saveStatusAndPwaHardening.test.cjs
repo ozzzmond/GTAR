@@ -158,10 +158,6 @@ test('PWA_MANIFEST_AND_INSTALL: manifest has explicit scope and id, Header respo
   assert.equal(manifest.id, '/')
   assert.equal(manifest.display, 'standalone')
 
-  const viteConfigRaw = fs.readFileSync(path.join(__dirname, '../vite.config.ts'), 'utf8')
-  assert.ok(viteConfigRaw.includes("id: '/'"), 'vite.config.ts must set id: /')
-  assert.ok(viteConfigRaw.includes("scope: '/'"), 'vite.config.ts must set scope: /')
-
   // Header appinstalled listener test
   const headerProps = {
     searchQuery: '',

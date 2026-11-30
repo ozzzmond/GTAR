@@ -139,4 +139,5 @@ test('PWA #664: Cloudflare DEV uses a credentialed static manifest with its exis
   const preview = await loadManifest()
   assert.doesNotMatch(preview.link.toLinkTag(), /crossorigin/)
   assert.equal(preview.manifest.id, '/')
+  assert.equal(preview.manifest.scope, '/')
 })
