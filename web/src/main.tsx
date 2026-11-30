@@ -58,7 +58,8 @@ function applyEnvironmentBranding(isDev: boolean) {
     appleLink.href = appleHref
   }
 
-  if (isDev) {
+  // The local Vite server has PWA generation disabled. Hosted builds use the static manifest.
+  if (isDev && import.meta.env.DEV) {
     // Blob manifests need absolute resource URLs and a stable installation identity.
     const devManifest = {
       id: new URL('/?app=gtar-dev', window.location.origin).href,
