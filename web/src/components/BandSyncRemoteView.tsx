@@ -1,6 +1,6 @@
 import type { BandSyncFollower } from '../utils/bandSyncSync'
 import { SongLineRenderer } from './SongLineRenderer'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Maximize2, Minimize2 } from 'lucide-react'
 import { createBandSyncScroll } from '../utils/bandSyncScroll'
 /** Already-projected chart: render once, never transpose or write into the library. */
@@ -35,6 +35,10 @@ export function BandSyncRemoteView({ view }: { view: BandSyncFollower }) {
     return () => { controller.dispose(); scroll.current = null }
   }, [])
   useEffect(() => { scroll.current?.apply(view.state, view.leaderOnline && !view.revoked) }, [view.state, view.content, view.leaderOnline, view.revoked, view.sequence, immersive])
+  const activeLineIds = useMemo(
+    () => view.leaderOnline && !view.revoked && view.state?.activeLineIds?.length ? new Set(view.state.activeLineIds) : undefined,
+    [view.leaderOnline, view.revoked, view.state]
+  )
   const Icon = immersive ? Minimize2 : Maximize2
   // The same elements stay mounted when the mode changes, so the scroll controller keeps its viewport.
   return <section aria-label="Band Sync read-only view"
@@ -51,7 +55,7 @@ export function BandSyncRemoteView({ view }: { view: BandSyncFollower }) {
     </div>
     <p className="mb-2">Key: {view.state?.effectiveKey || '—'}{!!view.state?.setlist.count && <> · Song {view.state.setlist.index + 1} of {view.state.setlist.count}</>}</p>
     <div ref={viewport} data-testid="band-sync-viewport" className={immersive ? 'flex-1 min-h-0 overflow-y-auto' : 'max-h-[70vh] overflow-y-auto'}>
-      {view.content ? <SongLineRenderer lines={view.content.snapshot.lines} fontSizePx={24} fontFamily="sans" notation={view.content.snapshot.mode.notation} referenceKey={view.state?.effectiveKey} readOnly /> : <p>Waiting for chart</p>}
+      {view.content ? <SongLineRenderer lines={view.content.snapshot.lines} fontSizePx={24} fontFamily="sans" notation={view.content.snapshot.mode.notation} referenceKey={view.state?.effectiveKey} activeLineIds={activeLineIds} readOnly /> : <p>Waiting for chart</p>}
     </div>
   </section>
 }

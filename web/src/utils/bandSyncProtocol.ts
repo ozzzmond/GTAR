@@ -13,6 +13,7 @@ export interface BandSyncState {
   setlist: { id: string | null; index: number; count: number }
   lineIndex: number; scrollFraction: number; autoscroll: { on: boolean; speed: number }
   notation: 'chords' | 'numbers'
+  activeLineIds?: readonly number[]
 }
 export type BandSyncError = 'UNKNOWN_PROTOCOL_VERSION' | 'UNKNOWN_MESSAGE_TYPE' | 'INVALID_DIRECTION' |
   'MALFORMED_PAYLOAD' | 'OVERSIZED_PAYLOAD' | 'INVALID_SEQUENCE' | 'ROOM_MISMATCH' |
@@ -46,14 +47,18 @@ const bool: Check = v => typeof v === 'boolean'
 export const ROOM_ALPHABET = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ' // 32 symbols; no 0, 1, I, O.
 export const isRoomCode = (v: unknown): v is string => typeof v === 'string' && v.length === 8 && [...v].every(c => ROOM_ALPHABET.includes(c))
 const hash: Check = v => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v)
-const state: Check = v => exact(v, {
+const exactOptional = (v: unknown, fields: Record<string, Check>, optional: Record<string, Check>): boolean => obj(v) &&
+  Object.keys(fields).every(k => Object.hasOwn(v, k) && fields[k](v[k])) &&
+  Object.keys(v).every(k => (Object.hasOwn(fields, k) || (Object.hasOwn(optional, k) && optional[k](v[k]))))
+const lineIdList: Check = v => Array.isArray(v) && v.length <= 256 && v.every(integer(0, CAST2_LIMITS.lines - 1))
+const state: Check = v => exactOptional(v, {
   songId: s => s === null || text(CAST2_LIMITS.id, 1)(s) || integer(0)(s), contentHash: hash,
   displayTitle: text(CAST2_LIMITS.title, 1), transposeOffset: integer(-11, 11), effectiveKey: text(32), chordsVisible: bool,
   setlist: s => exact(s, { id: i => i === null || text(CAST2_LIMITS.id, 1)(i), index: integer(0), count: integer(0) }) &&
     Number((s as BandSyncState['setlist']).index) < Math.max(1, Number((s as BandSyncState['setlist']).count)),
   lineIndex: integer(0, CAST2_LIMITS.lines - 1), scrollFraction: number(1),
   autoscroll: a => exact(a, { on: bool, speed: number(1000) }), notation: oneOf('chords', 'numbers'),
-})
+}, { activeLineIds: lineIdList })
 const content: Check = v => exact(v, { contentHash: hash, snapshot: s => validateReceiverSnapshot(s).ok })
 const errors: BandSyncError[] = ['UNKNOWN_PROTOCOL_VERSION', 'UNKNOWN_MESSAGE_TYPE', 'INVALID_DIRECTION', 'MALFORMED_PAYLOAD',
   'OVERSIZED_PAYLOAD', 'INVALID_SEQUENCE', 'ROOM_MISMATCH', 'STALE_OR_OUT_OF_ORDER_UPDATE', 'RESYNC_REQUIRED', 'SESSION_REVOKED']

@@ -56,6 +56,7 @@ export interface StageSyncPosition {
   readonly lineIndex: number; readonly scrollFraction: number
   readonly autoscroll: Readonly<{ on: boolean; speed: number }>
   readonly setlist: Readonly<{ id: string | null; index: number; count: number }>
+  readonly activeLineIds?: readonly number[]
 }
 export interface StageSongEvent extends StageSyncPosition {
   readonly songId: string | number | null; readonly contentHash: string; readonly displayTitle: string
