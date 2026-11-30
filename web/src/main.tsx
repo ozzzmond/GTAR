@@ -16,7 +16,7 @@ const App = lazy(() => import('./App.tsx'))
 
 import { isDevEnv } from './utils/env'
 import { requestDurableStorage } from './utils/syncJournal'
-import { isStageActive } from './utils/pwaUpdate'
+import { isStageActive, runStartupAutoUpdate } from './utils/pwaUpdate'
 
 // #204 S2: capture starts before sign-in, so sign-in and One Tap problems (#132) are recorded.
 // Logs stay on this device. Off (the default) records only warnings and errors.
@@ -117,20 +117,20 @@ if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
         return
       }
 
-      // Do not force an unprompted window reload during an active session.
-      // The updated service worker is already installed and activated in the background;
-      // subsequent normal app starts or manual navigations will use the updated build.
-      // The only reload is the user's own "Check for updates" in About (utils/pwaUpdate.ts).
+      // Reloads live in utils/pwaUpdate.ts only: the user's About check and the one
+      // startup attempt (#657), both Stage-guarded. This callback never reloads.
     },
     onRegisteredSW(_swScriptUrl, registration) {
+      // One automatic update attempt per launch (#657). No hourly, foreground or reconnect checks.
       if (registration) {
-        // Periodically check for updates (every hour)
-        setInterval(() => {
-          registration.update().catch((error: unknown) => {
-            // Kept in the device log so a blocked update (offline, sign-in redirect) is visible.
-            console.warn('GTAR Service Worker update check failed:', error)
-          })
-        }, 60 * 60 * 1000)
+        const marker = 'gtar:auto-update-reload'
+        void runStartupAutoUpdate({
+          registration,
+          reloadedByUpdate: () => {
+            try { const hit = sessionStorage.getItem(marker) !== null; sessionStorage.removeItem(marker); return hit } catch { return false }
+          },
+          markReload: () => { try { sessionStorage.setItem(marker, String(Date.now())) } catch { /* reload loop guard is best effort */ } },
+        })
       }
     },
     onRegisterError(error) {

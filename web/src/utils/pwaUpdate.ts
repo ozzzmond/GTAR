@@ -6,6 +6,31 @@ import { GTAR_APP_VERSION } from '../types/gtar'
 
 const UNVERSIONED = '0.0.0-unversioned'
 const WORKER_ACTIVATION_TIMEOUT_MS = 30_000
+/** Application-level wait for update detection. It never cancels the native update request. */
+export const STARTUP_DETECTION_TIMEOUT_MS = 5_000
+const DEFERRED_RELOAD_POLL_MS = 5_000
+
+const reloadPage = () => window.location.reload()
+
+/**
+ * True when leaving the page would lose unsaved work. Runs the page's own
+ * beforeunload guards (editor, library persistence) against a synthetic event;
+ * a guard that calls preventDefault() marks unsaved state.
+ */
+export function hasUnsavedWork(): boolean {
+  const probe = new Event('beforeunload', { cancelable: true })
+  window.dispatchEvent(probe)
+  return probe.defaultPrevented
+}
+
+// One native ServiceWorkerRegistration.update() at a time, shared by the startup attempt and the manual check.
+let nativeUpdateInFlight: Promise<void> | null = null
+function runNativeUpdate(registration: ServiceWorkerRegistration): Promise<void> {
+  if (!nativeUpdateInFlight) {
+    nativeUpdateInFlight = registration.update().then(() => undefined).finally(() => { nativeUpdateInFlight = null })
+  }
+  return nativeUpdateInFlight
+}
 
 /** True while the user is on Stage; nothing may reload the page then. */
 export function isStageActive(): boolean {
@@ -99,7 +124,7 @@ async function checkWorker(serviceWorker: UpdateCheckDeps['serviceWorker'], time
   try {
     const registration = await serviceWorker.getRegistration()
     if (!registration) return { check: 'none' }
-    await registration.update()
+    await runNativeUpdate(registration)
     const incoming = registration.installing ?? registration.waiting
     return { check: incoming ? await waitForActivation(incoming, timeoutMs) : 'current' }
   } catch (error) {
@@ -129,7 +154,7 @@ export async function checkForUpdates(deps: UpdateCheckDeps = {}): Promise<Updat
   if (worker === 'pending') return result('next-launch')
   if (worker === 'updated' || release.state === 'different') {
     if ((deps.stageActive ?? isStageActive)()) return result('next-launch')
-    ;(deps.reload ?? (() => window.location.reload()))()
+    ;(deps.reload ?? reloadPage)()
     return result('reloading')
   }
   if (release.state === 'same') return result('up-to-date')
@@ -151,4 +176,74 @@ export function describeUpdateCheck(result: UpdateCheckResult): string {
     case 'failed': return 'Update check failed. Try again.'
     case 'unavailable': return 'Update check is not available here.'
   }
+}
+
+export type StartupUpdateStatus = 'skipped' | 'offline' | 'current' | 'timeout' | 'failed' | 'deferred' | 'reloading' | 'next-launch'
+
+export interface StartupUpdateDeps {
+  registration: Pick<ServiceWorkerRegistration, 'update' | 'installing' | 'waiting'>
+  online?: boolean
+  detectionTimeoutMs?: number
+  activationTimeoutMs?: number
+  pollMs?: number
+  /** Stage active or unsaved work: reload waits. */
+  isUnsafe?: () => boolean
+  reload?: () => void
+  /** True when this launch was itself started by an automatic update reload (loop guard). */
+  reloadedByUpdate?: () => boolean
+  markReload?: () => void
+  warn?: (message: string, error?: unknown) => void
+}
+
+let startupAttempted = false
+
+/** Test hook: lets one test process run several fresh launches. */
+export function resetStartupUpdateForTests(): void {
+  startupAttempted = false
+  nativeUpdateInFlight = null
+}
+
+/**
+ * One application-initiated update attempt per page launch. Never retries; offline consumes the attempt.
+ * A detection timeout only stops waiting: the native update may finish later and its result is ignored.
+ * Never awaited by startup. Reloads at most once, and only when installed and safe.
+ */
+export async function runStartupAutoUpdate(deps: StartupUpdateDeps): Promise<StartupUpdateStatus> {
+  if (startupAttempted) return 'skipped'
+  startupAttempted = true
+  const warn = deps.warn ?? ((message, error) => console.warn(message, error))
+  const online = deps.online ?? (typeof navigator === 'undefined' || navigator.onLine !== false)
+  if (!online) return 'offline'
+  if (deps.reloadedByUpdate?.()) return 'skipped'
+
+  const update = runNativeUpdate(deps.registration as ServiceWorkerRegistration)
+  let expired = false
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const detected = await Promise.race([
+    update.then(() => 'done' as const),
+    new Promise<'timeout'>(resolve => { timer = setTimeout(() => { expired = true; resolve('timeout') }, deps.detectionTimeoutMs ?? STARTUP_DETECTION_TIMEOUT_MS) }),
+  ]).catch((error: unknown) => {
+    warn('GTAR startup update: check failed', error)
+    return 'failed' as const
+  })
+  clearTimeout(timer)
+  if (detected === 'timeout') { void update.catch(() => undefined); return 'timeout' }
+  if (detected === 'failed' || expired) return 'failed'
+
+  const incoming = deps.registration.installing ?? deps.registration.waiting
+  if (!incoming) return 'current'
+  const outcome = await waitForActivation(incoming, deps.activationTimeoutMs ?? WORKER_ACTIVATION_TIMEOUT_MS)
+  if (outcome === 'failed') { warn('GTAR startup update: install failed, keeping current build'); return 'failed' }
+  if (outcome === 'pending') return 'next-launch'
+
+  const isUnsafe = deps.isUnsafe ?? (() => isStageActive() || hasUnsavedWork())
+  const doReload = () => { deps.markReload?.(); (deps.reload ?? reloadPage)() }
+  if (!isUnsafe()) { doReload(); return 'reloading' }
+  // Deferred: local state polling only, never another update request.
+  const poll = setInterval(() => {
+    if (isUnsafe()) return
+    clearInterval(poll)
+    doReload()
+  }, deps.pollMs ?? DEFERRED_RELOAD_POLL_MS)
+  return 'deferred'
 }
