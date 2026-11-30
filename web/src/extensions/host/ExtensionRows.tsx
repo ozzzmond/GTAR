@@ -2,6 +2,8 @@ import React from 'react'
 import { Layers, ChevronRight } from 'lucide-react'
 import { AppModal, AppModalSection } from '../../components/AppModal'
 import { ProPresenterHelp } from '../../components/ProPresenterHelp'
+import { QrScanner } from '../../components/QrScanner'
+import { BAND_SYNC_QR_CLASSES, BAND_SYNC_QR_COPY } from '../../components/qrScannerCopy'
 import { flatRow, launcherButton, launcherIcon, launcherRow, launcherSwitch } from '../../components/advancedToolsRow'
 import { BandSyncHelp } from '../../components/menuHelp'
 import type { ExtensionHost } from './ExtensionHost'
@@ -339,6 +341,13 @@ export function ExtensionSettingsDialog({ host, id, onClose, returnFocusRef }: E
                   </button>
                 ))}
               </div>
+            )}
+            {snapshot.panel.qrScan && (
+              <QrScanner
+                copy={BAND_SYNC_QR_COPY}
+                classes={BAND_SYNC_QR_CLASSES}
+                onText={snapshot.panel.qrScan.onText}
+              />
             )}
           </div>
         </AppModalSection>

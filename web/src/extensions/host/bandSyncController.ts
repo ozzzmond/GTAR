@@ -2,7 +2,7 @@ import type { ExtensionPanel, StageSongEvent } from '../contract'
 import type { ReceiverSnapshot } from '../../utils/stageCast2Protocol'
 import type { BandSyncFollower } from '../../utils/bandSyncSync'
 import { BandSyncClient, normalizeRoomCodeInput } from '../../utils/bandSyncClient'
-import { createBandSyncQr } from '../../utils/bandSyncQr'
+import { createBandSyncQr, parseBandSyncQr } from '../../utils/bandSyncQr'
 
 export interface StagePublication { event: StageSongEvent; content: ReceiverSnapshot }
 export function activateBandSyncController(source: {
@@ -32,6 +32,17 @@ export function activateBandSyncController(source: {
     const view = client.getSnapshot(), state = view.follower?.state
     source.panel({
       ...(qr && leader ? { qr: { label: 'Band Sync join QR', src: qr } } : {}),
+      ...(!view.role ? {
+        qrScan: {
+          onText: value => {
+            const scanned = parseBandSyncQr(value, location.origin)
+            if (!scanned) throw Error('This is not a Band Sync QR from this GTAR site. Try again or enter the room code manually.')
+            code = scanned
+            void client.join(scanned)
+            return 'Room code scanned. Joining room…'
+          },
+        },
+      } : {}),
       fields: [{ label: 'Status', value: view.message ?? view.status }, ...(view.roomCode ? [{ label: 'Room code', value: view.roomCode }] : []),
         ...(leader ? [{ label: 'Room control', value: 'This tab controls the room and keeps it after a refresh. Closing the tab ends your control; the room expires on its own.' }] : []),
         ...(view.role === 'follower' ? [{ label: 'Leader', value: view.follower?.leaderOnline ? 'Leader online' : 'Leader offline' },
