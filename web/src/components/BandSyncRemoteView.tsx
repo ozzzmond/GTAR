@@ -124,13 +124,15 @@ export function BandSyncRemoteView({ view }: { view: BandSyncFollower }) {
   )
   const Icon = immersive ? Minimize2 : Maximize2
   const effectiveControlsVisible = !immersive || !idleHidden || connectionNeedsAttention
+  // A pinned header (leader offline or session revoked) stays visible, so it must take layout space; the transient one overlays (#674).
+  const headerPinned = immersive && connectionNeedsAttention
   const statusText = view.revoked ? 'Leader offline · Session ended' : view.leaderOnline ? 'Following leader · Read only' : 'Leader offline'
 
   const headerBlock = (
     <div
       data-testid="band-sync-header"
       className={immersive
-        ? 'absolute top-0 left-0 right-0 z-20 px-3 pb-3 bg-app-surface/95 backdrop-blur-md border-b border-app-border shadow-lg'
+        ? `${headerPinned ? 'relative shrink-0' : 'absolute top-0 left-0 right-0'} z-20 px-3 pb-3 bg-app-surface/95 backdrop-blur-md border-b border-app-border shadow-lg`
         : undefined}
       style={immersive ? {
         paddingTop: 'max(0.75rem, env(safe-area-inset-top, 0px))',
@@ -166,7 +168,7 @@ export function BandSyncRemoteView({ view }: { view: BandSyncFollower }) {
     {effectiveControlsVisible && headerBlock}
     <div ref={viewport} data-testid="band-sync-viewport"
       style={immersive ? {
-        paddingTop: 'calc(max(0.75rem, env(safe-area-inset-top, 0px)) + 0.75rem)',
+        paddingTop: headerPinned ? '0.75rem' : 'calc(max(0.75rem, env(safe-area-inset-top, 0px)) + 0.75rem)',
         paddingBottom: 'calc(max(0.75rem, env(safe-area-inset-bottom, 0px)) + 1rem)',
       } : undefined}
       className={immersive ? 'flex-1 min-h-0 overflow-y-auto' : 'max-h-[70vh] overflow-y-auto'}>

@@ -36,9 +36,14 @@ export function createBandSyncScroll(viewport: HTMLElement, runtime = {
       const topOffset = Math.max(0, options?.getTopOffset?.() ?? 0)
       let anchor: HTMLElement | null = null
       if (state.activeLineIds?.length) {
+        // Repeated lyrics publish every occurrence; anchor on the one nearest the leader's scroll position, not the earliest (#674).
+        const viewportTop = viewport.getBoundingClientRect().top
+        let nearest = Infinity
         for (const id of state.activeLineIds) {
-          anchor = viewport.querySelector<HTMLElement>(`[data-line-index="${id}"]`)
-          if (anchor) break
+          const candidate = viewport.querySelector<HTMLElement>(`[data-line-index="${id}"]`)
+          if (!candidate) continue
+          const distance = Math.abs(candidate.getBoundingClientRect().top - viewportTop + viewport.scrollTop - top)
+          if (distance < nearest) { nearest = distance; anchor = candidate }
         }
       }
       if (!anchor) anchor = viewport.querySelector<HTMLElement>(`[data-line-index="${state.lineIndex}"]`)

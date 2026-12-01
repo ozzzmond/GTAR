@@ -181,7 +181,7 @@ export function describeUpdateCheck(result: UpdateCheckResult): string {
 export type StartupUpdateStatus = 'skipped' | 'offline' | 'current' | 'timeout' | 'failed' | 'deferred' | 'reloading' | 'next-launch'
 
 export interface StartupUpdateDeps {
-  registration: Pick<ServiceWorkerRegistration, 'update' | 'installing' | 'waiting'>
+  registration: Pick<ServiceWorkerRegistration, 'update' | 'installing' | 'waiting'> & Partial<Pick<ServiceWorkerRegistration, 'active'>>
   online?: boolean
   detectionTimeoutMs?: number
   activationTimeoutMs?: number
@@ -216,6 +216,9 @@ export async function runStartupAutoUpdate(deps: StartupUpdateDeps): Promise<Sta
   if (!online) return 'offline'
   if (deps.reloadedByUpdate?.()) return 'skipped'
 
+  // Snapshot before the update: with skipWaiting + clientsClaim a worker can install and activate
+  // while update() is pending, leaving installing/waiting empty afterwards (#674).
+  const before = { active: deps.registration.active ?? null, incoming: deps.registration.installing ?? deps.registration.waiting ?? null }
   const update = runNativeUpdate(deps.registration as ServiceWorkerRegistration)
   let expired = false
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -230,7 +233,8 @@ export async function runStartupAutoUpdate(deps: StartupUpdateDeps): Promise<Sta
   if (detected === 'timeout') { void update.catch(() => undefined); return 'timeout' }
   if (detected === 'failed' || expired) return 'failed'
 
-  const incoming = deps.registration.installing ?? deps.registration.waiting
+  const active = deps.registration.active ?? null
+  const incoming = deps.registration.installing ?? deps.registration.waiting ?? before.incoming ?? (active && active !== before.active ? active : null)
   if (!incoming) return 'current'
   const outcome = await waitForActivation(incoming, deps.activationTimeoutMs ?? WORKER_ACTIVATION_TIMEOUT_MS)
   if (outcome === 'failed') { warn('GTAR startup update: install failed, keeping current build'); return 'failed' }
