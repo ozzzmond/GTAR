@@ -272,7 +272,7 @@ test('share unsupported → download fallback; share failure → download; cance
   assert.equal(status.readBackupStatus().delivery, 'download')
 
   backup = smallBackup(); ({ env, calls } = fakeEnv({ shareError: new TypeError('boom') }))
-  assert.deepEqual(await ex.shareOrDownloadBackup(backup, env), { kind: 'downloaded', reason: 'share-failed' })
+  assert.deepEqual(await ex.shareOrDownloadBackup(backup, env), { kind: 'downloaded', reason: 'share-failed', shareErrorName: 'TypeError' })
   assert.equal(calls.downloads.length, 1)
 
   backup = smallBackup(); ({ env, calls } = fakeEnv({ shareError: named('AbortError') }))
@@ -296,7 +296,7 @@ test('NotAllowedError keeps the verified file for one more tap, then falls back 
 
   const persistentReject = fakeEnv({ shareError: named('NotAllowedError') })
   assert.deepEqual(await ex.shareOrDownloadBackup(backup, persistentReject.env), { kind: 'needs-tap' })
-  assert.deepEqual(await ex.shareOrDownloadBackup(backup, persistentReject.env, { allowNeedsTap: false }), { kind: 'downloaded', reason: 'share-failed' })
+  assert.deepEqual(await ex.shareOrDownloadBackup(backup, persistentReject.env, { allowNeedsTap: false }), { kind: 'downloaded', reason: 'share-failed', shareErrorName: 'NotAllowedError' })
   assert.equal(persistentReject.calls.share, 2)
   assert.deepEqual(persistentReject.calls.downloads, [backup.fileName])
 })
@@ -313,7 +313,7 @@ test('#676: NotAllowedError with active userActivation falls back to download im
   const backup = smallBackup()
   const { env, calls } = fakeEnv({ shareError: named('NotAllowedError'), isActive: true })
   const outcome = await ex.shareOrDownloadBackup(backup, env)
-  assert.deepEqual(outcome, { kind: 'downloaded', reason: 'share-failed', shareDenied: true })
+  assert.deepEqual(outcome, { kind: 'downloaded', reason: 'share-failed', shareDenied: true, shareErrorName: 'NotAllowedError' })
   assert.equal(calls.share, 1)
   assert.deepEqual(calls.downloads, [backup.fileName])
   assert.equal(localStorage.getItem(ex.BACKUP_SHARE_DENIED_KEY), '1')
@@ -338,7 +338,7 @@ test('#676: NotAllowedError without active userActivation keeps single needs-tap
 
   backup = smallBackup()
   const invalidState = fakeEnv({ shareError: named('InvalidStateError'), isActive: true })
-  assert.deepEqual(await ex.shareOrDownloadBackup(backup, invalidState.env), { kind: 'downloaded', reason: 'share-failed' })
+  assert.deepEqual(await ex.shareOrDownloadBackup(backup, invalidState.env), { kind: 'downloaded', reason: 'share-failed', shareErrorName: 'InvalidStateError' })
   assert.equal(invalidState.calls.share, 1)
   assert.deepEqual(invalidState.calls.downloads, [backup.fileName])
   assert.equal(localStorage.getItem(ex.BACKUP_SHARE_DENIED_KEY), null)
@@ -354,7 +354,7 @@ test('#676: storage-unavailable path handles throwing getItem/setItem without fa
   const { env, calls } = fakeEnv({ shareError: named('NotAllowedError'), isActive: true, storage: brokenStorage })
   assert.equal(ex.supportsBackupFileShare(env), true)
   const outcome = await ex.shareOrDownloadBackup(backup, env)
-  assert.deepEqual(outcome, { kind: 'downloaded', reason: 'share-failed', shareDenied: true })
+  assert.deepEqual(outcome, { kind: 'downloaded', reason: 'share-failed', shareDenied: true, shareErrorName: 'NotAllowedError' })
   assert.equal(calls.share, 1)
   assert.deepEqual(calls.downloads, [backup.fileName])
 })
@@ -598,7 +598,7 @@ test('dialog export: repeated NotAllowedError on Open share sheet falls back to 
   await act(async () => button('Open share sheet').click())
   assert.equal(calls.share, 2)
   assert.equal(calls.downloads.length, 1)
-  assert.match(document.body.textContent, /The share sheet failed, so Backup file verified/)
+  assert.match(document.body.textContent, /The share sheet failed \(NotAllowedError\), so Backup file verified/)
   assert.match(document.body.textContent, /handed to browser downloads/)
   assert.ok(button('Save backup file'), 'preparedBackup cleared after fallback download')
 }))
@@ -649,7 +649,7 @@ test('#676 dialog export: NotAllowedError with active activation downloads immed
   assert.equal(button('Open share sheet'), undefined, 'must not loop on dead Open share sheet')
   assert.equal(button('Save backup file'), undefined, 'share button hidden after permanent denial')
   assert.ok(document.querySelector('[data-testid="download-backup-button"]'), 'Download backup promoted to primary')
-  assert.match(document.body.textContent, /This browser does not allow sharing backup files/)
+  assert.match(document.body.textContent, /This browser does not allow sharing backup files \(NotAllowedError\)/)
   assert.match(document.body.textContent, /handed to browser downloads/)
   assert.equal(localStorage.getItem(ex.BACKUP_SHARE_DENIED_KEY), '1')
 
@@ -675,7 +675,7 @@ test('#676 dialog export: InvalidStateError falls back to download with visible 
   await act(async () => button('Save backup file').click())
   assert.equal(calls.share, 1)
   assert.equal(calls.downloads.length, 1)
-  assert.match(document.body.textContent, /The share sheet failed, so Backup file verified/)
+  assert.match(document.body.textContent, /The share sheet failed \(InvalidStateError\), so Backup file verified/)
   assert.match(document.body.textContent, /handed to browser downloads/)
   assert.equal(localStorage.getItem(ex.BACKUP_SHARE_DENIED_KEY), null)
 }))
@@ -695,7 +695,7 @@ test('#676 dialog export: storage-unavailable denial still downloads and switche
   assert.equal(calls.share, 1)
   assert.equal(calls.downloads.length, 1)
   assert.ok(document.querySelector('[data-testid="download-backup-button"]'))
-  assert.match(document.body.textContent, /This browser does not allow sharing backup files/)
+  assert.match(document.body.textContent, /This browser does not allow sharing backup files \(NotAllowedError\)/)
 }))
 
 test('#453 S1 dialog: a malformed appearance key no longer blocks the backup; the skipped key is named', withJsdom(async ({ root }) => {

@@ -33,7 +33,7 @@ export type ExportOutcome =
   | { kind: 'share-cancelled' }
   /** The browser wants a fresh tap before opening the share sheet; the prepared file is kept. */
   | { kind: 'needs-tap' }
-  | { kind: 'downloaded'; reason?: 'share-unavailable' | 'share-failed'; shareDenied?: boolean }
+  | { kind: 'downloaded'; reason?: 'share-unavailable' | 'share-failed'; shareDenied?: boolean; shareErrorName?: string }
   | { kind: 'copied' }
   | { kind: 'failed'; message: string }
 
@@ -126,17 +126,19 @@ export async function shareOrDownloadBackup(
     await n!.share!({ files: [file!], title: backup.fileName })
     return finish(backup, 'share', { kind: 'shared' })
   } catch (error) {
-    const name = (error as { name?: string } | null)?.name
-    if (name === 'AbortError') return { kind: 'share-cancelled' }
-    if (name === 'NotAllowedError') {
+    const rawName = (error as { name?: unknown } | null)?.name
+    const shareErrorName = typeof rawName === 'string' && rawName.trim() ? rawName.trim() : undefined
+    if (shareErrorName === 'AbortError') return { kind: 'share-cancelled' }
+    if (shareErrorName === 'NotAllowedError') {
       if (hadActiveActivation) {
         markBackupShareDenied(resolveStorage(env))
         const downloaded = downloadBackup(backup, env, 'share-failed')
-        return downloaded.kind === 'downloaded' ? { ...downloaded, shareDenied: true } : downloaded
+        return downloaded.kind === 'downloaded' ? { ...downloaded, shareDenied: true, shareErrorName } : downloaded
       }
       if (options.allowNeedsTap !== false) return { kind: 'needs-tap' }
     }
-    return downloadBackup(backup, env, 'share-failed')
+    const downloaded = downloadBackup(backup, env, 'share-failed')
+    return downloaded.kind === 'downloaded' && shareErrorName ? { ...downloaded, shareErrorName } : downloaded
   }
 }
 

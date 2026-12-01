@@ -203,12 +203,13 @@ export const DeviceBackupCard: React.FC<DeviceBackupCardProps> = ({
     else if (outcome.kind === 'copied') showFeedback('info', `${verified} and copied to the clipboard. Paste it somewhere safe; GTAR cannot see where it went.${skipped}`)
     else {
       if (outcome.shareDenied) setShareDenied(true)
+      const errorSuffix = outcome.shareErrorName ? ` (${outcome.shareErrorName})` : ''
       const prefix = outcome.shareDenied
-        ? 'This browser does not allow sharing backup files, so '
+        ? `This browser does not allow sharing backup files${errorSuffix}, so `
         : outcome.reason === 'share-unavailable'
           ? 'Sharing files is not available here, so '
           : outcome.reason === 'share-failed'
-            ? 'The share sheet failed, so '
+            ? `The share sheet failed${errorSuffix}, so `
             : ''
       showFeedback('info', `${prefix}${verified} and handed to browser downloads as ${backup.fileName}. Check that it was saved.${skipped}`)
     }
