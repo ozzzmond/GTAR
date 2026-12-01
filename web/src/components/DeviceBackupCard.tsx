@@ -25,7 +25,7 @@ import {
 } from '../utils/backupSettings'
 import { isQuotaError } from '../utils/syncJournal'
 import {
-  canCopyBackup, copyBackup, downloadBackup, ensureRestoreSafetySnapshot, libraryWritesSaved, shareOrDownloadBackup, skippedMergeSetlists, supportsBackupFileShare, verifyRestoredLibrary,
+  canCopyBackup, copyBackup, downloadBackup, ensureRestoreSafetySnapshot, isBackupShareDenied, libraryWritesSaved, shareOrDownloadBackup, skippedMergeSetlists, supportsBackupFileShare, verifyRestoredLibrary,
   type ExportEnvironment, type ExportOutcome,
 } from '../utils/backupExport'
 
@@ -82,7 +82,10 @@ export const DeviceBackupCard: React.FC<DeviceBackupCardProps> = ({
   settingsPollMs = 500,
 }) => {
   const lockOptions = settingsLocks === undefined ? undefined : { locks: settingsLocks }
-  const targetStorage = storage || (typeof localStorage !== 'undefined' ? localStorage : ({} as Storage))
+  const targetStorage = useMemo(
+    () => storage || (typeof localStorage !== 'undefined' ? localStorage : ({} as Storage)),
+    [storage]
+  )
   const restoreFileInputRef = useRef<HTMLInputElement>(null)
   const restoreBlockedRef = useRef(restoreBlocked)
   useEffect(() => { restoreBlockedRef.current = restoreBlocked }, [restoreBlocked])
@@ -156,7 +159,15 @@ export const DeviceBackupCard: React.FC<DeviceBackupCardProps> = ({
   useEffect(() => { busyCallback.current = onBusyChange }, [onBusyChange])
   useEffect(() => { busyCallback.current?.(isRestoring || isExporting) }, [isRestoring, isExporting])
 
-  const canShareBackup = useMemo(() => supportsBackupFileShare(exportEnv), [exportEnv])
+  const effectiveExportEnv = useMemo(
+    () => ({ ...exportEnv, storage: exportEnv?.storage ?? targetStorage }),
+    [exportEnv, targetStorage]
+  )
+  const [shareDenied, setShareDenied] = useState(() => isBackupShareDenied(effectiveExportEnv.storage))
+  const canShareBackup = useMemo(
+    () => !shareDenied && supportsBackupFileShare(effectiveExportEnv),
+    [effectiveExportEnv, shareDenied]
+  )
 
   if (!isOpen) return null
 
@@ -190,7 +201,17 @@ export const DeviceBackupCard: React.FC<DeviceBackupCardProps> = ({
       ? ` Not in this backup: ${backup.unreadableSettings.length} setting${backup.unreadableSettings.length === 1 ? '' : 's'} stored on this device could not be read (${backup.unreadableSettings.join(', ')}). Songs, setlists and every other setting are included.` : ''
     if (outcome.kind === 'shared') showFeedback('info', `${verified} and sent to the share sheet. GTAR cannot see where it was saved; check that it is in Files, iCloud Drive or your cloud drive.${skipped}`)
     else if (outcome.kind === 'copied') showFeedback('info', `${verified} and copied to the clipboard. Paste it somewhere safe; GTAR cannot see where it went.${skipped}`)
-    else showFeedback('info', `${outcome.reason === 'share-unavailable' ? 'Sharing files is not available here, so ' : outcome.reason === 'share-failed' ? 'The share sheet failed, so ' : ''}${verified} and handed to browser downloads as ${backup.fileName}. Check that it was saved.${skipped}`)
+    else {
+      if (outcome.shareDenied) setShareDenied(true)
+      const prefix = outcome.shareDenied
+        ? 'This browser does not allow sharing backup files, so '
+        : outcome.reason === 'share-unavailable'
+          ? 'Sharing files is not available here, so '
+          : outcome.reason === 'share-failed'
+            ? 'The share sheet failed, so '
+            : ''
+      showFeedback('info', `${prefix}${verified} and handed to browser downloads as ${backup.fileName}. Check that it was saved.${skipped}`)
+    }
   }
 
   const handleSaveBackup = async () => {
@@ -210,7 +231,7 @@ export const DeviceBackupCard: React.FC<DeviceBackupCardProps> = ({
       }
       backup = backup ?? prepareBackup()
       if (!backup) return
-      const outcome = await shareOrDownloadBackup(backup, exportEnv, { allowNeedsTap: !hadPrepared || rebuilt })
+      const outcome = await shareOrDownloadBackup(backup, effectiveExportEnv, { allowNeedsTap: !hadPrepared || rebuilt })
       if (rebuilt && outcome.kind === 'needs-tap') {
         setPreparedBackup(backup)
         showFeedback('info', `Your library or settings changed after the earlier file was prepared, so a new backup was created and verified (${countsText(backup.counts)}). Tap "Open share sheet" to save it.`)

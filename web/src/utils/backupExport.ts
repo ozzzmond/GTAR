@@ -19,9 +19,13 @@ import { isLibraryStoreActive, isQuotaError, libraryMatchesRevision, libraryRevi
 import { generateUUID } from './uuid'
 
 export interface ExportEnvironment {
-  navigator?: Pick<Navigator, 'share' | 'canShare'> & { clipboard?: Pick<Clipboard, 'writeText'> }
+  navigator?: Pick<Navigator, 'share' | 'canShare'> & {
+    clipboard?: Pick<Clipboard, 'writeText'>
+    userActivation?: { isActive?: boolean }
+  }
   makeFile?: (json: string, fileName: string) => File | null
   download?: (json: string, fileName: string) => void
+  storage?: Storage
 }
 
 export type ExportOutcome =
@@ -29,9 +33,35 @@ export type ExportOutcome =
   | { kind: 'share-cancelled' }
   /** The browser wants a fresh tap before opening the share sheet; the prepared file is kept. */
   | { kind: 'needs-tap' }
-  | { kind: 'downloaded'; reason?: 'share-unavailable' | 'share-failed' }
+  | { kind: 'downloaded'; reason?: 'share-unavailable' | 'share-failed'; shareDenied?: boolean }
   | { kind: 'copied' }
   | { kind: 'failed'; message: string }
+
+export const BACKUP_SHARE_DENIED_KEY = 'gtar_backup_file_share_denied'
+
+function resolveStorage(env: ExportEnvironment = {}): Storage | undefined {
+  if (env.storage) return env.storage
+  try { return typeof localStorage !== 'undefined' ? localStorage : undefined } catch { return undefined }
+}
+
+/** True when this device previously rejected file sharing despite an active user gesture. */
+export function isBackupShareDenied(storage?: Storage): boolean {
+  try {
+    const s = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined)
+    return s?.getItem?.(BACKUP_SHARE_DENIED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function markBackupShareDenied(storage?: Storage): void {
+  try {
+    const s = storage ?? (typeof localStorage !== 'undefined' ? localStorage : undefined)
+    s?.setItem?.(BACKUP_SHARE_DENIED_KEY, '1')
+  } catch {
+    /* storage unavailable or restricted */
+  }
+}
 
 function defaultFile(json: string, fileName: string): File | null {
   try { return typeof File === 'function' ? new File([json], fileName, { type: 'application/json' }) : null } catch { return null }
@@ -65,6 +95,7 @@ export interface ShareBackupOptions {
 
 /** True when this browser reports support for sharing a JSON backup file. */
 export function supportsBackupFileShare(env: ExportEnvironment = {}): boolean {
+  if (isBackupShareDenied(resolveStorage(env))) return false
   const n = nav(env)
   if (!n || typeof n.share !== 'function' || typeof n.canShare !== 'function') return false
   const file = defaultFile('{}', 'gtar-backup-probe.json') ?? env.makeFile?.('{}', 'gtar-backup-probe.json') ?? null
@@ -73,27 +104,38 @@ export function supportsBackupFileShare(env: ExportEnvironment = {}): boolean {
 
 /**
  * Share sheet first; download when sharing files is not supported or fails for another reason.
- * A user cancel is respected (no automatic download). `NotAllowedError` keeps the file for one
- * fresh tap when `allowNeedsTap` is enabled, then falls back to download if it still fails.
+ * A user cancel is respected (no automatic download). `NotAllowedError` with an active user
+ * gesture means the browser blocks sharing this file type, so it records the denial and downloads
+ * immediately; `NotAllowedError` without active user activation keeps the file for one fresh tap
+ * when `allowNeedsTap` is enabled, then falls back to download if it still fails.
  */
 export async function shareOrDownloadBackup(
   backup: VerifiedBackup,
   env: ExportEnvironment = {},
   options: ShareBackupOptions = {},
 ): Promise<ExportOutcome> {
+  if (isBackupShareDenied(resolveStorage(env))) return downloadBackup(backup, env, 'share-unavailable')
   const n = nav(env)
   const file = (env.makeFile ?? defaultFile)(backup.json, backup.fileName)
   const supported = (() => {
     try { return !!n && !!file && typeof n.share === 'function' && typeof n.canShare === 'function' && n.canShare({ files: [file] }) } catch { return false }
   })()
   if (!supported) return downloadBackup(backup, env, 'share-unavailable')
+  const hadActiveActivation = n!.userActivation?.isActive === true
   try {
     await n!.share!({ files: [file!], title: backup.fileName })
     return finish(backup, 'share', { kind: 'shared' })
   } catch (error) {
     const name = (error as { name?: string } | null)?.name
     if (name === 'AbortError') return { kind: 'share-cancelled' }
-    if (name === 'NotAllowedError' && options.allowNeedsTap !== false) return { kind: 'needs-tap' }
+    if (name === 'NotAllowedError') {
+      if (hadActiveActivation) {
+        markBackupShareDenied(resolveStorage(env))
+        const downloaded = downloadBackup(backup, env, 'share-failed')
+        return downloaded.kind === 'downloaded' ? { ...downloaded, shareDenied: true } : downloaded
+      }
+      if (options.allowNeedsTap !== false) return { kind: 'needs-tap' }
+    }
     return downloadBackup(backup, env, 'share-failed')
   }
 }
