@@ -304,6 +304,15 @@ test('BandSyncHub + BandSyncClient relays leader ProPresenter state/content on i
   leader.dispose(); follower1.dispose(); follower2Rejoined.dispose()
 })
 
+async function waitForCondition(check, timeoutMs = 5000) {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    if (check()) return true
+    await new Promise(r => setTimeout(r, 25))
+  }
+  return check()
+}
+
 test('StageView relays ProPresenter slide navigation (forward/backward) and song changes to Band Sync without Stage Cast echo or automatic fullscreen', async () => {
   const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: 'https://gtar.test/', pretendToBeVisual: true })
   const keys = ['window', 'document', 'navigator', 'location', 'localStorage', 'sessionStorage', 'HTMLElement', 'HTMLInputElement',
@@ -451,7 +460,7 @@ test('StageView relays ProPresenter slide navigation (forward/backward) and song
     await act(async () => {
       slideStream.controller.enqueue(enc({ current: { uuid: 's2', text: 'Twas grace that taught my heart to fear', notes: '' }, next: { uuid: 's1', text: '', notes: '' } }))
     })
-    await act(async () => new Promise(r => setTimeout(r, 300)))
+    await act(async () => { await waitForCondition(() => sockets[0].sent.filter(m => m.type === 'STATE').length > beforeSlideStates && (sockets[0].sent.filter(m => m.type === 'STATE').at(-1).payload.state.lineIndex ?? 0) > 0) })
     const afterForwardStates = sockets[0].sent.filter(m => m.type === 'STATE')
     assert.ok(afterForwardStates.length > beforeSlideStates, 'Forward ProPresenter slide change must publish Band Sync STATE')
     const forwardLine = afterForwardStates.at(-1).payload.state.lineIndex
@@ -462,7 +471,7 @@ test('StageView relays ProPresenter slide navigation (forward/backward) and song
     await act(async () => {
       slideStream.controller.enqueue(enc({ current: { uuid: 's1', text: 'Amazing grace how sweet the sound', notes: '' }, next: { uuid: 's2', text: '', notes: '' } }))
     })
-    await act(async () => new Promise(r => setTimeout(r, 300)))
+    await act(async () => { await waitForCondition(() => sockets[0].sent.filter(m => m.type === 'STATE').length > afterForwardStates.length) })
     const afterBackStates = sockets[0].sent.filter(m => m.type === 'STATE')
     assert.ok(afterBackStates.length > afterForwardStates.length, 'Backward ProPresenter slide change must publish Band Sync STATE')
     assert.ok(afterBackStates.at(-1).payload.state.lineIndex < forwardLine, 'Backward slide should decrease lineIndex')
@@ -483,7 +492,7 @@ test('StageView relays ProPresenter slide navigation (forward/backward) and song
 
     // Song transition to song B (setlist index 1)
     await act(async () => { rerender(1) })
-    await act(async () => new Promise(r => setTimeout(r, 350)))
+    await act(async () => { await waitForCondition(() => sockets[0].sent.some(m => m.type === 'STATE' && m.payload.state.songId === 'song-b') && sockets[0].sent.some(m => m.type === 'CONTENT' && m.payload.snapshot.songId === 'song-b')) })
     assert.equal(currentIdx, 1)
     const songBStates = sockets[0].sent.filter(m => m.type === 'STATE' && m.payload.state.songId === 'song-b')
     assert.ok(songBStates.length >= 1, 'Song change must publish new song STATE')
