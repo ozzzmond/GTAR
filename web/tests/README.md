@@ -303,6 +303,7 @@ New or renamed tests await a human choice of primary category.
 - [recoveryDataPanel.test.cjs](recoveryDataPanel.test.cjs)
 - [recoveryResolution.test.cjs](recoveryResolution.test.cjs)
 - [recoveryRetentionGuidance.test.cjs](recoveryRetentionGuidance.test.cjs)
+- [releaseFeatureParity672.test.cjs](releaseFeatureParity672.test.cjs)
 - [retiredLegacyShareAndSync453.test.cjs](retiredLegacyShareAndSync453.test.cjs)
 - [scaleBaseline.test.cjs](scaleBaseline.test.cjs)
 - [setlistAutoFollow.test.cjs](setlistAutoFollow.test.cjs)
