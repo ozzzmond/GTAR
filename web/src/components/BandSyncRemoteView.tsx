@@ -3,6 +3,7 @@ import { SongLineRenderer } from './SongLineRenderer'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Maximize2, Minimize2 } from 'lucide-react'
 import { createBandSyncScroll } from '../utils/bandSyncScroll'
+import { isStandalonePwa } from '../utils/stagePerformance'
 
 export const BAND_SYNC_HEADER_AUTOHIDE_MS = 3000
 
@@ -59,8 +60,9 @@ export function BandSyncRemoteView({ view }: { view: BandSyncFollower }) {
     if (next) scheduleHide()
     else clearHideTimer()
     try {
-      if (next) void document.documentElement.requestFullscreen?.()?.catch(() => { /* Overlay still covers the app. */ })
-      else if (document.fullscreenElement) void document.exitFullscreen?.()?.catch(() => { /* Already out. */ })
+      // Standalone PWAs already hide browser chrome; avoid redundant native requestFullscreen() that triggers Android's exit toast.
+      if (next && !isStandalonePwa()) void document.documentElement.requestFullscreen?.()?.catch(() => { /* Overlay still covers the app. */ })
+      else if (!next && document.fullscreenElement) void document.exitFullscreen?.()?.catch(() => { /* Already out. */ })
     } catch { /* Overlay-only mode. */ }
   }, [immersive, scheduleHide, clearHideTimer])
 
