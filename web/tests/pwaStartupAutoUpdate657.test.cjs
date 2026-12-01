@@ -140,3 +140,39 @@ test('wiring: hourly interval removed; one startup attempt from registration; no
   assert.equal((main.match(/runStartupAutoUpdate\(/g) || []).length, 1)
   assert.equal(/visibilitychange|addEventListener\(\s*['"]online/.test(fs.readFileSync(path.join(__dirname, '../src/utils/pwaUpdate.ts'), 'utf8')), false)
 })
+
+// #674 / #658 review: the worker may install and activate while registration.update() is pending.
+function racingSetup({ before, during }) {
+  const calls = { update: 0, reload: 0, mark: 0, warn: 0 }
+  const registration = {
+    installing: before.installing ?? null, waiting: before.waiting ?? null, active: before.active ?? null,
+    async update() { calls.update++; await sleep(5); Object.assign(this, { installing: null, waiting: null }, during) },
+  }
+  const deps = {
+    registration, online: true, detectionTimeoutMs: 100, activationTimeoutMs: 40, pollMs: 5,
+    isUnsafe: () => false, reload: () => { calls.reload++ }, markReload: () => { calls.mark++ }, warn: () => { calls.warn++ },
+  }
+  return { calls, deps }
+}
+
+test('#674 RACE: new worker installs and activates entirely inside update(): reloads once', async () => {
+  const oldActive = worker('activated')
+  const { calls, deps } = racingSetup({ before: { active: oldActive }, during: { active: worker('activated') } })
+  assert.equal(await runStartupAutoUpdate(deps), 'reloading')
+  assert.deepEqual([calls.update, calls.reload, calls.mark], [1, 1, 1])
+})
+
+test('#674 RACE: worker already installing at startup activates before update() settles: reloads once', async () => {
+  const w = worker('installing')
+  const { calls, deps } = racingSetup({ before: { installing: w, active: worker('activated') }, during: {} })
+  setTimeout(() => { w.become('installed'); w.become('activated') }, 1)
+  assert.equal(await runStartupAutoUpdate(deps), 'reloading')
+  assert.equal(calls.reload, 1)
+})
+
+test('#674 RACE: no worker change during update() stays current, no reload', async () => {
+  const active = worker('activated')
+  const { calls, deps } = racingSetup({ before: { active }, during: { active } })
+  assert.equal(await runStartupAutoUpdate(deps), 'current')
+  assert.equal(calls.reload, 0)
+})
