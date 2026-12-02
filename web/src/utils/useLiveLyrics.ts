@@ -20,13 +20,11 @@ export function useLiveLyrics(song: ActiveSongState, lines: readonly SongLine[],
   const steps = useMemo(() => chartSectionSteps(lines), [lines])
   const position = useMemo(() => snapshot?.live ? resolvePositionSection(snapshot.structure, snapshot.presentation?.uuid, snapshot.presentation?.slideIndex, currentText, steps) : null,
     [snapshot, currentText, steps])
-  // A repeat marker with no lyrics of its own follows the lyrics of the section it points back to.
+  // "back to X" only returns to X: a repeat step targets the lyrics of the section it points back to.
   const positionLyrics = useMemo(() => {
     if (!position) return { ranges: [] as (readonly number[])[], lineId: null as number | null }
-    const within = (lineId: number) => ranges.filter(range => range.every(anchor => projection.find(line => line.anchorId === anchor)?.sectionId === lineId))
-    const own = within(position.sectionLineId)
-    const via = own.length || position.repeatOfLineId === undefined ? [] : within(position.repeatOfLineId)
-    return via.length ? { ranges: via, lineId: position.repeatOfLineId! } : { ranges: own, lineId: position.sectionLineId }
+    const lineId = position.repeatOfLineId ?? position.sectionLineId
+    return { ranges: ranges.filter(range => range.every(anchor => projection.find(line => line.anchorId === anchor)?.sectionId === lineId)), lineId }
   }, [position, ranges, projection])
   const matches = useMemo(() => new Set(ranges.flat()), [ranges])
   const scope = useMemo(() => ({ songId: song.id, content: song.rawContent, missing: song.isMissing, account, fullscreen, suspended, navigationScope, session: snapshot?.session }), [song.id, song.rawContent, song.isMissing, account, fullscreen, suspended, navigationScope, snapshot?.session])
