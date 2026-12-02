@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const ts = require('typescript')
 for (const ext of ['.ts', '.tsx']) require.extensions[ext] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React } }).outputText, filename)
-const { ObjectFrames, SlideDedupe, buildUrl, paths, activate, retryDelay } = require('../src/extensions/propresenter-follower/index.ts')
+const { ObjectFrames, SlideDedupe, buildUrl, paths, activePath, activate, retryDelay } = require('../src/extensions/propresenter-follower/index.ts')
 const { registry, proPresenterAvailability } = require('../src/extensions/registry.ts')
 const { ExtensionHost } = require('../src/extensions/host/ExtensionHost.ts')
 const { validSetting } = require('../src/extensions/host/settings.ts')
@@ -63,7 +63,7 @@ test('validated host and fixed URL allowlist reject URL injection and invalid IP
   for (const host of ['192.168.1.2', 'propresenter.local', 'my-host', 'localhost']) {
     for (const path of paths) assert.equal(buildUrl(host, path), `http://${host}:1025${path}?chunked=true`)
   }
-  assert.throws(() => buildUrl('abc', '/v1/presentation/active'))
+  assert.throws(() => buildUrl('abc', '/v1/presentation/focused'))
   assert.equal(validSetting(registry[0].manifest.settings[1], 1026), false)
 })
 test('capability detection excludes iOS, desktop iPadOS, Firefox, insecure or missing APIs', t => {
@@ -88,11 +88,17 @@ test('capability detection excludes iOS, desktop iPadOS, Firefox, insecure or mi
   }
 })
 
+let activeResponder
 function fixture(t, fetcher) {
   const doc = new EventTarget(); doc.hidden = false
   property(t, globalThis, 'document', doc)
-  const requests = [], streams = []
+  const requests = [], streams = [], activeRequests = []
   t.mock.method(globalThis, 'fetch', async (url, options) => {
+    // The Auto-only presentation structure GET is tracked apart from the two status streams.
+    if (url === buildUrl('192.168.1.2', activePath)) {
+      activeRequests.push({ url, options })
+      return activeResponder ? activeResponder() : { ok: false }
+    }
     requests.push({ url, options })
     if (fetcher) return fetcher(url, options)
     let stream
@@ -107,7 +113,7 @@ function fixture(t, fetcher) {
   const ctx = { setCurrentSlideRead: read => { currentRead = read }, publishFollowSnapshot: value => snapshots.push(value), signal: controller.signal, settings: { read: () => settings, subscribe: fn => { settingsListener = fn; return () => { settingsListener = undefined } } }, reportStatus: (...args) => reports.push(args), log() { throw Error('No slide logging') }, setPanel: value => { panel = value; panels.push(value) } }
   const dispose = activate(ctx)
   t.after(dispose)
-  return { readCurrent: signal => currentRead(signal), requests, streams, reports, panels, snapshots, controller, dispose, get panel() { return panel }, value: label => panel.fields.find(f => f.label === label).value,
+  return { readCurrent: signal => currentRead(signal), requests, activeRequests, streams, reports, panels, snapshots, controller, dispose, get panel() { return panel }, value: label => panel.fields.find(f => f.label === label).value,
     hide(value) { doc.hidden = value; doc.dispatchEvent(new Event('visibilitychange')) },
     settings(value) { settings = value; settingsListener() }, send(index, value) { streams[index].enqueue(bytes(JSON.stringify(value))) } }
 }
@@ -410,4 +416,22 @@ test('owner-observed unknown slide index remains null while healthy presentation
   assert.equal(f.snapshots.at(-1).live, true)
   assert.equal(f.snapshots.at(-1).presentation.slideIndex, null)
   assert.equal(f.snapshots.at(-1).current.uuid, 'current')
+})
+
+test('Auto read fetches the active presentation structure once per identity, GET-only, and publishes only names and slide text', async t => {
+  const uuid = realPresentation.presentation_index.presentation_id.uuid
+  activeResponder = () => ({ ok: true, text: async () => JSON.stringify({ presentation: { id: { uuid }, groups: [{ name: 'Intro', slides: [{ enabled: true, text: 'one', notes: 'private' }] }] } }) })
+  t.after(() => { activeResponder = undefined })
+  const f = fixture(t); await flush()
+  f.send(0, state('one')); f.send(1, realPresentation); await flush()
+  assert.equal(f.activeRequests.length, 0)
+  const read = f.readCurrent(new AbortController().signal); await flush()
+  f.send(2, state('one', 'next')); await read; await flush()
+  assert.equal(f.activeRequests.length, 1)
+  assert.deepEqual(Object.keys(f.activeRequests[0].options).sort(), ['cache', 'credentials', 'method', 'redirect', 'signal'])
+  assert.equal(f.activeRequests[0].options.method, 'GET')
+  assert.deepEqual(f.snapshots.at(-1).structure, { presentationUuid: uuid, groups: [{ name: 'Intro', slides: ['one'] }] })
+  const second = f.readCurrent(new AbortController().signal); await flush()
+  f.send(3, state('one', 'next')); await second
+  assert.equal(f.activeRequests.length, 1)
 })

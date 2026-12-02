@@ -1,6 +1,7 @@
 import { useContext, useMemo, useState, useSyncExternalStore } from 'react'
 import { ExtensionHostContext } from '../extensions/host/ExtensionHostContext'
 import { useOptionalGoogleAuth } from './authContext'
+import { chartSectionSteps, resolvePositionSection } from './presentationPosition'
 import { matchLiveLyricRanges, projectLyrics, resolveLiveLyricSection } from './liveLyrics'
 import type { ActiveSongState, SongLine } from '../types/gtar'
 
@@ -16,6 +17,9 @@ export function useLiveLyrics(song: ActiveSongState, lines: readonly SongLine[],
   const projection = useMemo(() => snapshot?.live ? projectLyrics(lines) : [], [lines, snapshot?.live])
   const currentText = snapshot?.live ? snapshot.current?.text ?? '' : ''
   const ranges = useMemo(() => matchLiveLyricRanges(projection, currentText), [projection, currentText])
+  const steps = useMemo(() => chartSectionSteps(lines), [lines])
+  const position = useMemo(() => snapshot?.live ? resolvePositionSection(snapshot.structure, snapshot.presentation?.uuid, snapshot.presentation?.slideIndex, currentText, steps) : null,
+    [snapshot, currentText, steps])
   const matches = useMemo(() => new Set(ranges.flat()), [ranges])
   const scope = useMemo(() => ({ songId: song.id, content: song.rawContent, missing: song.isMissing, account, fullscreen, suspended, navigationScope, session: snapshot?.session }), [song.id, song.rawContent, song.isMissing, account, fullscreen, suspended, navigationScope, snapshot?.session])
   const [confirmation, setConfirmation] = useState({ scope, enabled: false })
@@ -34,5 +38,5 @@ export function useLiveLyrics(song: ActiveSongState, lines: readonly SongLine[],
     : matches.size === 0 ? 'Slide not matched' : confirmed ? 'Live lyrics on · assisted session' : 'Live lyrics off'
   const scrollRange = confirmed && ranges.length === 1 ? ranges[0] : null
   const slideKey = JSON.stringify([snapshot?.current?.uuid, currentText])
-  return { sectionLineId: resolveLiveLyricSection(projection, ranges), eligible, matchingRanges: ranges, matchedLineIds: matches, scrollRange, slideKey, verificationScope: scope, activeLineIds: confirmed ? matches : emptyIds, snapshot, confirmed, canConfirm, confirm, stop, status }
+  return { position, positionRanges: position ? ranges.filter(range => range.every(anchor => projection.find(line => line.anchorId === anchor)?.sectionId === position.sectionLineId)) : [], sectionLineId: resolveLiveLyricSection(projection, ranges), eligible, matchingRanges: ranges, matchedLineIds: matches, scrollRange, slideKey, verificationScope: scope, activeLineIds: confirmed ? matches : emptyIds, snapshot, confirmed, canConfirm, confirm, stop, status }
 }

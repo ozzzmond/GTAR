@@ -44,16 +44,21 @@ export function useAutoLiveLyrics(manual: ReturnType<typeof useLiveLyrics>, song
   }, [fresh, snapshot, charts, song.id])
   const sectionScope = useMemo(() => ({ context, selectedIndex, songId: song.id, chart: song.rawContent }), [context, selectedIndex, song.id, song.rawContent])
   if (!automaticMode) return { ...manual, automaticMode: false, section: null }
-  const confirmed = fresh && charts.consistent && !shared && manual.matchingRanges.length > 0
-  const status = !eligible ? 'Auto lyrics neutral - waiting for a settled eligible song'
+  // A verified slide position (group order and live slide text match the chart) decides the section even
+  // when lyrics repeat or the slide has none; otherwise the lyric-only rules below apply unchanged.
+  const positioned = fresh && charts.consistent && !!manual.position
+  const positionIds: ReadonlySet<number> = new Set(manual.positionRanges.flat())
+  const confirmed = positioned || fresh && charts.consistent && !shared && manual.matchingRanges.length > 0
+  const status = positioned ? 'Live lyrics on - section from slide position'
+    : !eligible ? 'Auto lyrics neutral - waiting for a settled eligible song'
     : !fresh ? 'Auto lyrics neutral - checking fresh current slide'
     : !snapshot?.current?.text.trim() ? 'Blank slide'
     : !charts.consistent || shared ? 'Auto lyrics neutral - shared or ambiguous slide text'
     : !manual.matchingRanges.length ? 'Slide not matched'
     : 'Live lyrics on - automatic DEV checks'
-  const section = confirmed && manual.sectionLineId !== null ? { scope: sectionScope, lineId: manual.sectionLineId } : null
+  const section = positioned ? { scope: sectionScope, lineId: manual.position!.sectionLineId } : confirmed && manual.sectionLineId !== null ? { scope: sectionScope, lineId: manual.sectionLineId } : null
   // Validate all matched geometry for a unique section; never choose a duplicate line occurrence.
   return { ...manual, section, automaticMode: true, confirmed, canConfirm: false, status,
-    activeLineIds: confirmed ? manual.matchedLineIds : noLines,
-    scrollRange: section ? [...manual.matchedLineIds] : confirmed && manual.matchingRanges.length === 1 ? manual.matchingRanges[0] : null }
+    activeLineIds: positioned ? positionIds : confirmed ? manual.matchedLineIds : noLines,
+    scrollRange: positioned ? (manual.positionRanges.length === 1 ? manual.positionRanges[0] : null) : section ? [...manual.matchedLineIds] : confirmed && manual.matchingRanges.length === 1 ? manual.matchingRanges[0] : null }
 }

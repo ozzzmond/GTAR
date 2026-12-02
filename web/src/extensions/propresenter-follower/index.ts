@@ -1,11 +1,12 @@
 import type { ExtensionContext, FollowObservation } from '../contract'
 
 export const paths = ['/v1/status/slide', '/v1/presentation/slide_index'] as const
-export function buildUrl(host: string, path: typeof paths[number]): string {
-  if (!paths.includes(path) || host.length > 253 ||
+export const activePath = '/v1/presentation/active' as const
+export function buildUrl(host: string, path: typeof paths[number] | typeof activePath): string {
+  if (!(paths as readonly string[]).includes(path) && path !== activePath || host.length > 253 ||
     !host.split('.').every(part => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(part)) ||
     (/^[\d.]+$/.test(host) && (host.split('.').length !== 4 || !host.split('.').every(part => /^(0|[1-9]\d{0,2})$/.test(part) && Number(part) <= 255)))) throw Error('Invalid host')
-  const url = new URL(`http://${host}:1025${path}?chunked=true`)
+  const url = new URL(`http://${host}:1025${path}${path === activePath ? '' : '?chunked=true'}`)
   if (url.hostname !== host.toLowerCase()) throw Error('Invalid host')
   return url.href
 }
@@ -83,6 +84,24 @@ function presentationIdentity(value: unknown): FollowObservation['presentation']
   // Owner-observed UINT32_MAX means no usable slide index, not an occurrence.
   return { uuid: id.uuid, title: id.name, slideIndex: Number(data.index) === 0xffffffff ? null : Number(data.index) }
 }
+type Structure = NonNullable<FollowObservation['structure']>
+// Project only group names and slide text. Notes, labels and unknown fields are dropped; any disabled slide
+// or malformed shape yields null because the live index mapping cannot be trusted then.
+export function presentationStructure(value: unknown, expectedUuid: string): Structure | null {
+  if (!record(value) || !record(value.presentation) || !record(value.presentation.id) || typeof value.presentation.id.uuid !== 'string' ||
+    value.presentation.id.uuid.toLowerCase() !== expectedUuid.toLowerCase() || !Array.isArray(value.presentation.groups)) return null
+  const groups: { name: string; slides: string[] }[] = []
+  for (const group of value.presentation.groups) {
+    if (!record(group) || typeof group.name !== 'string' || !Array.isArray(group.slides)) return null
+    const slides: string[] = []
+    for (const item of group.slides) {
+      if (!record(item) || typeof item.text !== 'string' || item.enabled === false) return null
+      slides.push(item.text)
+    }
+    groups.push({ name: group.name, slides })
+  }
+  return groups.length ? { presentationUuid: expectedUuid, groups } : null
+}
 export class SlideDedupe {
   private last?: string
   accept(state: Slides): boolean {
@@ -102,6 +121,9 @@ export function activate(ctx: ExtensionContext) {
   let presentation = ''
   let identity: FollowObservation['presentation'] = null
   let observedCurrent: FollowObservation['current'] = null
+  let structure: Structure | undefined
+  let structureRequested = ''
+  let structureController: AbortController | undefined
   let status = 'Connecting'
   let testResult = ''
   let disposed = false
@@ -122,6 +144,7 @@ export function activate(ctx: ExtensionContext) {
     ctx.publishFollowSnapshot?.({
       live: fresh.every(Boolean) && live.every(Boolean) && !unexpected.some(Boolean) && !!identity && !!observedCurrent,
       presentation: identity, current: observedCurrent, identityRevision,
+      ...(structure && identity && structure.presentationUuid.toLowerCase() === identity.uuid.toLowerCase() ? { structure } : {}),
       ...(currentReadSequence > 0 ? { currentReadSequence } : {}),
       ...(currentReadIdentityRevision !== undefined ? { currentReadIdentityRevision } : {}),
     })
@@ -193,6 +216,30 @@ export function activate(ctx: ExtensionContext) {
       }
     }
   }
+  // One bounded GET per presentation identity; failure leaves structure unset (neutral, lyric matching only).
+  function loadStructure() {
+    const uuid = identity?.uuid ?? ''
+    if (!uuid) { structure = undefined; structureRequested = ''; structureController?.abort(); return }
+    if (uuid === structureRequested) return
+    structureRequested = uuid; structure = undefined
+    structureController?.abort()
+    const epoch = generation
+    const controller = new AbortController()
+    structureController = controller
+    connections.add(controller)
+    const timeout = setTimeout(() => controller.abort(), 10000)
+    void (async () => {
+      try {
+        const response = await request(buildUrl(String(ctx.settings.read().host), activePath), controller.signal)
+        if (!response.ok) return
+        const text = await response.text()
+        if (text.length > 2 * 1024 * 1024 || !current(epoch) || controller.signal.aborted) return
+        const parsed = presentationStructure(JSON.parse(text), uuid)
+        if (parsed && identity?.uuid === uuid) { structure = parsed; publish() }
+      } catch { /* Fail neutral; never log received content. */ }
+      finally { clearTimeout(timeout); connections.delete(controller); if (structureController === controller) structureController = undefined }
+    })()
+  }
   function feed(index: number, epoch: number, failures = 0) {
     if (!current(epoch)) return
     const controller = new AbortController()
@@ -238,6 +285,7 @@ export function activate(ctx: ExtensionContext) {
           currentReadIdentityRevision = undefined
           identity = null
           observedCurrent = null
+          structure = undefined; structureRequested = ''
           updateStatus()
         }
       } finally {
@@ -265,6 +313,7 @@ export function activate(ctx: ExtensionContext) {
     live.fill(false)
     fresh.fill(false)
     identity = null; observedCurrent = null; currentReadIdentityRevision = undefined
+    structure = undefined; structureRequested = ''; structureController = undefined
     publish()
   }
   function restart() {
@@ -296,6 +345,7 @@ export function activate(ctx: ExtensionContext) {
   async function readCurrentSlide(signal: AbortSignal) {
     if (signal.aborted || disposed || page.hidden || !identity || !live.every(Boolean) || unexpected.some(Boolean)) return
     const epoch = generation, revision = identityRevision, sourceSlideRevision = slideRevision
+    loadStructure() // Auto mode only: passive following never requests the presentation structure.
     const controller = new AbortController()
     const abort = () => controller.abort()
     signal.addEventListener('abort', abort, { once: true })

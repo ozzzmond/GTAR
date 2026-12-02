@@ -21,6 +21,12 @@ interface Runtime {
   dispose?: () => void
   listeners: Set<() => void>
 }
+function validStructure(value: NonNullable<FollowObservation['structure']>): boolean {
+  let slides = 0
+  return typeof value.presentationUuid === 'string' && Array.isArray(value.groups) && value.groups.length > 0 && value.groups.length <= 200 &&
+    value.groups.every(group => typeof group?.name === 'string' && group.name.length <= 200 && Array.isArray(group.slides) &&
+      group.slides.every(text => typeof text === 'string' && text.length <= 4000 && ++slides <= 1000))
+}
 export class ExtensionHost {
   private bandListeners = new Set<() => void>()
   private bandRemoteListeners = new Set<() => void>()
@@ -123,6 +129,10 @@ export class ExtensionHost {
       session: this.followSession, connection: this.followConnection, identityRevision: this.identityRevision, live: value.live,
       presentation: value.presentation ? Object.freeze({ uuid: value.presentation.uuid, title: value.presentation.title, slideIndex: value.presentation.slideIndex }) : null,
       current: value.current ? Object.freeze({ uuid: value.current.uuid, text: value.current.text }) : null,
+      ...(value.structure && validStructure(value.structure) ? { structure: Object.freeze({
+        presentationUuid: value.structure.presentationUuid,
+        groups: Object.freeze(value.structure.groups.map(group => Object.freeze({ name: group.name, slides: Object.freeze([...group.slides]) }))),
+      }) } : {}),
     }) : null
     for (const listener of this.followListeners) listener()
   }
