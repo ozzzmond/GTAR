@@ -40,6 +40,12 @@ test('slide index picks the right occurrence even when lyrics are identical', ()
   assert.equal(at(4, ''), header(4))
   assert.equal(at(0, ''), header(0))
 })
+test('repeat markers point back to the nearest earlier full section', () => {
+  assert.equal(steps[5].repeatOfLineId, steps[2].headerLineId)
+  assert.equal(steps[6].repeatOfLineId, steps[3].headerLineId)
+  assert.equal(steps[2].repeatOfLineId, undefined)
+  assert.equal(resolvePositionSection(structure, uuid, 5, 'Shared words here', steps).repeatOfLineId, steps[2].headerLineId)
+})
 test('fails neutral on mismatch: text, uuid, count, names, null or out-of-range index', () => {
   const r = (s, id, index, text, st = steps) => resolvePositionSection(s, id, index, text, st)
   assert.equal(r(structure, uuid, 2, 'Other words'), null)

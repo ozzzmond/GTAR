@@ -20,6 +20,14 @@ export function useLiveLyrics(song: ActiveSongState, lines: readonly SongLine[],
   const steps = useMemo(() => chartSectionSteps(lines), [lines])
   const position = useMemo(() => snapshot?.live ? resolvePositionSection(snapshot.structure, snapshot.presentation?.uuid, snapshot.presentation?.slideIndex, currentText, steps) : null,
     [snapshot, currentText, steps])
+  // A repeat marker with no lyrics of its own follows the lyrics of the section it points back to.
+  const positionLyrics = useMemo(() => {
+    if (!position) return { ranges: [] as (readonly number[])[], lineId: null as number | null }
+    const within = (lineId: number) => ranges.filter(range => range.every(anchor => projection.find(line => line.anchorId === anchor)?.sectionId === lineId))
+    const own = within(position.sectionLineId)
+    const via = own.length || position.repeatOfLineId === undefined ? [] : within(position.repeatOfLineId)
+    return via.length ? { ranges: via, lineId: position.repeatOfLineId! } : { ranges: own, lineId: position.sectionLineId }
+  }, [position, ranges, projection])
   const matches = useMemo(() => new Set(ranges.flat()), [ranges])
   const scope = useMemo(() => ({ songId: song.id, content: song.rawContent, missing: song.isMissing, account, fullscreen, suspended, navigationScope, session: snapshot?.session }), [song.id, song.rawContent, song.isMissing, account, fullscreen, suspended, navigationScope, snapshot?.session])
   const [confirmation, setConfirmation] = useState({ scope, enabled: false })
@@ -38,5 +46,5 @@ export function useLiveLyrics(song: ActiveSongState, lines: readonly SongLine[],
     : matches.size === 0 ? 'Slide not matched' : confirmed ? 'Live lyrics on · assisted session' : 'Live lyrics off'
   const scrollRange = confirmed && ranges.length === 1 ? ranges[0] : null
   const slideKey = JSON.stringify([snapshot?.current?.uuid, currentText])
-  return { position, positionRanges: position ? ranges.filter(range => range.every(anchor => projection.find(line => line.anchorId === anchor)?.sectionId === position.sectionLineId)) : [], sectionLineId: resolveLiveLyricSection(projection, ranges), eligible, matchingRanges: ranges, matchedLineIds: matches, scrollRange, slideKey, verificationScope: scope, activeLineIds: confirmed ? matches : emptyIds, snapshot, confirmed, canConfirm, confirm, stop, status }
+  return { position, positionRanges: positionLyrics.ranges, positionSectionLineId: positionLyrics.lineId, sectionLineId: resolveLiveLyricSection(projection, ranges), eligible, matchingRanges: ranges, matchedLineIds: matches, scrollRange, slideKey, verificationScope: scope, activeLineIds: confirmed ? matches : emptyIds, snapshot, confirmed, canConfirm, confirm, stop, status }
 }
