@@ -224,13 +224,13 @@ export const ExportSongsHelp: React.FC<MenuHelpProps> = (props) => (
     title="Export Songs"
     buttonTestId="export-songs-help-button"
     panelTestId="export-songs-help"
-    quickSummary="Export songs as ChordPro text or printable PDF."
+    quickSummary="Export songs as a ZIP of individual ChordPro .txt files or printable PDF."
     topics={topics([
-      ['Export formats', 'TXT downloads ChordPro text with multiple songs separated by {new_song}. PDF opens formatted charts in the print view to save as PDF or print on paper.'],
+      ['Export formats', 'ZIP downloads an archive containing one standalone .txt ChordPro file per selected song. PDF opens formatted charts in the print view to save as PDF or print on paper.'],
       ['Saved vs Transposed key', 'For PDF export, choose Saved key to print original stored charts, or Current transposed key to print songs in your active stage performance pitch.'],
       ['Song filtering', 'Type keywords into Filter songs to search by title or artist. Filtering narrows what is shown without clearing your existing song selections.'],
       ['Bulk selection', 'Tap any song row to pick it. Use Select shown to choose all currently filtered songs at once, or Clear to deselect every song.'],
-      ['Export action', 'Downloads the TXT file or opens your browser print dialog. If PDF print fails to open, check pop-up blockers. Only selected songs are exported.'],
+      ['Export action', 'Downloads the ZIP archive or opens your browser print dialog. If PDF print fails to open, check pop-up blockers. Only selected songs are exported.'],
     ])}
   />
 )

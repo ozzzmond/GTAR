@@ -259,6 +259,7 @@ New or renamed tests await a human choice of primary category.
 - [explorerPhase2Layout.test.cjs](explorerPhase2Layout.test.cjs)
 - [extensionHost.test.cjs](extensionHost.test.cjs)
 - [foldersTagsShortcuts.test.cjs](foldersTagsShortcuts.test.cjs)
+- [gh683ExportPolish.test.cjs](gh683ExportPolish.test.cjs)
 - [gtar1Export.test.cjs](gtar1Export.test.cjs)
 - [gtar1OnlineProviderPolicy632.test.cjs](gtar1OnlineProviderPolicy632.test.cjs)
 - [guitarSongs632.test.cjs](guitarSongs632.test.cjs)

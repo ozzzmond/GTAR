@@ -153,7 +153,7 @@ function patchViteDemoFlag(source) {
   once('vite.config.ts', source, VITE_DEFINE_ANCHOR)
   return source.replace(
     VITE_DEFINE_ANCHOR,
-    `${VITE_DEFINE_ANCHOR}\n      'import.meta.env.VITE_GTAR1_DEMO': JSON.stringify(gtar1IsDemo ? '1' : ''),\n      'import.meta.env.VITE_ONLINE_PROVIDERS_DISABLED': JSON.stringify(gtar1OnlineProvidersDisabled ? '1' : ''),`
+    `${VITE_DEFINE_ANCHOR}\n      'import.meta.env.VITE_GTAR1_DEMO': JSON.stringify(gtar1IsDemo ? '1' : ''),\n      'import.meta.env.VITE_GTAR1_RELEASE': JSON.stringify('1'),\n      'import.meta.env.VITE_ONLINE_PROVIDERS_DISABLED': JSON.stringify(gtar1OnlineProvidersDisabled ? '1' : ''),`
   )
 }
 

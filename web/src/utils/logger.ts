@@ -1,5 +1,5 @@
 import { GTAR_DEV_PROVENANCE, GTAR_DEV_VERSION, GTAR_PREVIEW_IDENTITY } from '../types/gtar'
-import { isDevEnv } from './env'
+import { isDevEnv, resolveDebugLogEnvironmentLabel } from './env'
 import { formatPreviewIdentity } from './headerFormatters'
 import { applyLogRetention, debugLogBackend, LOG_MAX_ENTRIES, type DebugLogBackend } from './debugLogStore'
 /**
@@ -286,7 +286,7 @@ class WebLoggerEngine {
       })
     })
 
-    this.info('AppStart', `App started. Version: ${GTAR_PREVIEW_IDENTITY ? formatPreviewIdentity(GTAR_PREVIEW_IDENTITY) : appStartVersion(isDevEnv, GTAR_DEV_VERSION, GTAR_DEV_PROVENANCE.commitSha, PROD_BUILD_VERSION)}; Environment: ${isDevEnv ? 'development' : 'production'}`)
+    this.info('AppStart', `App started. Version: ${GTAR_PREVIEW_IDENTITY ? formatPreviewIdentity(GTAR_PREVIEW_IDENTITY) : appStartVersion(isDevEnv, GTAR_DEV_VERSION, GTAR_DEV_PROVENANCE.commitSha, PROD_BUILD_VERSION)}; Environment: ${resolveDebugLogEnvironmentLabel()}`)
   }
 
   private captureConsoleEntry(level: LogLevel, args: unknown[]) {
@@ -428,7 +428,7 @@ class WebLoggerEngine {
     const header = [
       '=========================================================================',
       `GTAR WEB DEBUG LOG EXPORT - ${new Date().toISOString()}`,
-      `Environment: ${isDevEnv ? 'development' : 'production'}`,
+      `Environment: ${resolveDebugLogEnvironmentLabel()}`,
       `User Agent: ${typeof navigator !== 'undefined' ? navigator.userAgent : 'Unknown'}`,
       `Total Log Entries: ${logs.length}`,
       '=========================================================================',

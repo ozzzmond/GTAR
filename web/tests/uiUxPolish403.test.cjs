@@ -28,14 +28,14 @@ const { JSDOM } = require('jsdom')
 const React = require('react')
 const { renderToStaticMarkup } = require('react-dom/server')
 
-test('05_BACKUP_FILENAME: formats as gtar-{env}-backup-{YYYYMMDD}-{HHmmss}.json with local timestamp and environment', async () => {
+test('05_BACKUP_FILENAME: formats as MM-DD-YYYY-HHMM-backup.json with local timestamp', async () => {
   const { backupFileName, formatBackupLocalTimestamp } = require('../src/utils/jsonBackup.ts')
   const date = new Date(2026, 10, 7, 14, 25, 30) // 2026-11-07 14:25:30 local
 
-  assert.equal(formatBackupLocalTimestamp(date), '20261107-142530')
-  assert.equal(backupFileName(date, 'dev'), 'gtar-dev-backup-20261107-142530.json')
-  assert.equal(backupFileName(date, 'prod'), 'gtar-prod-backup-20261107-142530.json')
-  assert.match(backupFileName(), /^gtar-(dev|prod)-backup-\d{8}-\d{6}\.json$/)
+  assert.equal(formatBackupLocalTimestamp(date), '11-07-2026-1425')
+  assert.equal(backupFileName(date, 'dev'), '11-07-2026-1425-backup.json')
+  assert.equal(backupFileName(date, 'prod'), '11-07-2026-1425-backup.json')
+  assert.match(backupFileName(), /^\d{2}-\d{2}-\d{4}-\d{4}-backup\.json$/)
 })
 
 test('06_CUSTOM_PALETTE_EDITOR: paletteExportFileName formats as gtar-palette-{safe-theme-name}-{YYYYMMDD}-{HHmmss}.json', async () => {
