@@ -73,3 +73,12 @@ test('lyric-free section highlights only its own chord lines', () => {
   assert.ok(ids.every(id => id > header(4) && id < header(5) && ['CHORD_ROW', 'CHORD_PRO'].includes(lines[id].type)))
   assert.equal(sectionChordLineIds(lines, header(2)).size > 0, true)
 })
+
+test('same lyric twice in one group reports the slide occurrence', () => {
+  const twice = { presentationUuid: uuid, groups: [{ name: 'Intro', slides: ['A b c', 'x y z', 'a b c!'] }] }
+  const step = [{ name: 'intro', headerLineId: 0 }]
+  const at = index => resolvePositionSection(twice, uuid, index, 'a b c', step)?.occurrence
+  assert.deepEqual(at(0), { rank: 0, total: 2 })
+  assert.deepEqual(at(2), { rank: 1, total: 2 })
+  assert.deepEqual(resolvePositionSection(twice, uuid, 1, 'x y z', step).occurrence, { rank: 0, total: 1 })
+})

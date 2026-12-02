@@ -8,7 +8,8 @@ export interface PresentationStructure {
 }
 // repeatOfLineId: header of the nearest earlier full section a "back to X" step refers to.
 export interface ChartSectionStep { readonly name: string; readonly headerLineId: number; readonly repeatOfLineId?: number }
-export interface PositionMatch { readonly sectionLineId: number; readonly groupIndex: number; readonly repeatOfLineId?: number }
+// occurrence: rank of the live slide among slides of its group with identical lyric text, and how many there are.
+export interface PositionMatch { readonly sectionLineId: number; readonly groupIndex: number; readonly occurrence: Readonly<{ rank: number; total: number }>; readonly repeatOfLineId?: number }
 
 const normalizeName = (name: string) => name.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim()
 const repeatMarker = /^back to\s+(.+)$/i
@@ -44,7 +45,8 @@ export function resolvePositionSection(
     if (slideIndex < offset + slides.length) {
       const wanted = lyricTokens(liveText).join(' ')
       if (lyricTokens(slides[slideIndex - offset]).join(' ') !== wanted) return null
-      return { sectionLineId: steps[groupIndex].headerLineId, groupIndex, ...(steps[groupIndex].repeatOfLineId === undefined ? {} : { repeatOfLineId: steps[groupIndex].repeatOfLineId }) }
+      const same = slides.map((text, at) => lyricTokens(text).join(' ') === wanted ? at : -1).filter(at => at >= 0)
+      return { sectionLineId: steps[groupIndex].headerLineId, groupIndex, occurrence: { rank: same.indexOf(slideIndex - offset), total: same.length }, ...(steps[groupIndex].repeatOfLineId === undefined ? {} : { repeatOfLineId: steps[groupIndex].repeatOfLineId }) }
     }
     offset += slides.length
   }

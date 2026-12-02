@@ -24,7 +24,11 @@ export function useLiveLyrics(song: ActiveSongState, lines: readonly SongLine[],
   const positionLyrics = useMemo(() => {
     if (!position) return { ranges: [] as (readonly number[])[], lineId: null as number | null }
     const lineId = position.repeatOfLineId ?? position.sectionLineId
-    return { ranges: ranges.filter(range => range.every(anchor => projection.find(line => line.anchorId === anchor)?.sectionId === lineId)), lineId }
+    const inSection = ranges.filter(range => range.every(anchor => projection.find(line => line.anchorId === anchor)?.sectionId === lineId))
+      .sort((a, b) => a[0] - b[0])
+    // The same lyric twice in one section: pick the one at the slide's rank, only when both counts agree.
+    const { rank, total } = position.occurrence
+    return { ranges: total > 1 && inSection.length === total ? [inSection[rank]] : inSection, lineId }
   }, [position, ranges, projection])
   // Verified position on a lyric-free slide (Intro, Turnaround): highlight that section's chord lines.
   const positionChordIds = useMemo(() => {
