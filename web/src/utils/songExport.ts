@@ -10,13 +10,45 @@
 import type { ActiveSongState, SongLine } from '../types/gtar'
 import { parseGtarSong } from './songParser'
 import { transposeContext } from './songKeySemantics'
+import { buildUniqueSongZipEntryNames, sanitizeSongEntryBaseName, songsZipExportFileName } from './exportFilenames'
+import { createZipBlob, createZipBytes } from './zipBuilder'
 
 export type ExportKeyMode = 'saved' | 'transposed'
 
 export function safeFileName(name: string, fallback = 'song'): string {
-  // eslint-disable-next-line no-control-regex -- control characters are invalid in file names
-  const cleaned = name.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
-  return cleaned || fallback
+  return sanitizeSongEntryBaseName(name, fallback)
+}
+
+export interface SongZipEntry {
+  name: string
+  text: string
+}
+
+export interface SongsZipExport {
+  filename: string
+  entries: SongZipEntry[]
+  bytes: Uint8Array
+  blob: Blob
+}
+
+/**
+ * Packages selected songs into a ZIP archive with one standalone UTF-8 `.txt` ChordPro file
+ * per song, preserving stored chart content and metadata without setlist transpose or `{new_song}`.
+ */
+export function songsToZip(songs: ActiveSongState[], date = new Date()): SongsZipExport {
+  const entryNames = buildUniqueSongZipEntryNames(songs.map(song => song.title || 'song'))
+  const entries: SongZipEntry[] = songs.map((song, index) => ({
+    name: entryNames[index],
+    text: song.rawContent,
+  }))
+  const bytes = createZipBytes(entries.map(entry => ({ name: entry.name, content: entry.text })), date)
+  const blob = createZipBlob(entries.map(entry => ({ name: entry.name, content: entry.text })), date)
+  return {
+    filename: songsZipExportFileName(date),
+    entries,
+    bytes,
+    blob,
+  }
 }
 
 export function songsToTxt(songs: ActiveSongState[]): { filename: string; text: string } {
@@ -84,8 +116,8 @@ pre { font-family: "Courier New", monospace; font-size: 10.5pt; margin: 0; white
 </style></head><body>${pages}</body></html>`
 }
 
-export function downloadText(filename: string, text: string): void {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+export function downloadBlob(filename: string, blob: Blob): void {
+  const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
   link.download = filename
@@ -93,6 +125,10 @@ export function downloadText(filename: string, text: string): void {
   link.click()
   link.remove()
   setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+export function downloadText(filename: string, text: string): void {
+  downloadBlob(filename, new Blob([text], { type: 'text/plain;charset=utf-8' }))
 }
 
 /** Opens the printable page from the user's click and starts the print dialog. False if blocked. */

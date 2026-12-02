@@ -154,7 +154,7 @@ test('#346 real signed-out App creates anonymous shares from dedicated buttons a
   const downloads = []
   const originalClick = window.HTMLAnchorElement.prototype.click
   window.HTMLAnchorElement.prototype.click = function () { downloads.push(this.download) }
-  try { await click(button('Export JSON')); assert.deepEqual(downloads, ['gtar-setlist-sunday-am.json']) }
+  try { await click(button('Export JSON')); assert.equal(downloads.length, 1); assert.match(downloads[0], /^\d{2}-\d{2}-\d{4}-\d{4}-setlist\.json$/) }
   finally { window.HTMLAnchorElement.prototype.click = originalClick }
   await click($('[data-testid="share-setlist-modal-card"] [aria-label="Close"]'))
   assert.equal($('[data-testid="workspace-scope-menu-btn"]'), null)

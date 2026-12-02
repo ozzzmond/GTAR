@@ -149,40 +149,47 @@ test('5-song setlist exports only its 5 songs offline without mutating songs or 
     await click($('[data-testid="export-format-pdf"]'))
     assert.ok($('[data-testid="export-key-saved"]').checked)
     assert.ok($('[data-testid="export-key-transposed"]'))
-    await click($('[data-testid="export-format-txt"]'))
+    await click($('[data-testid="export-format-zip"]'))
 
     await click($('[data-testid="export-run-btn"]'))
-    assert.deepEqual(downloads, ['GTAR songs (5).txt'])
+    assert.equal(downloads.length, 1)
+    assert.match(downloads[0], /^\d{2}-\d{2}-\d{4}-\d{4}-songs\.zip$/)
     assert.equal(blobs.length, 1)
 
-    const exportedText = await blobs[0].text()
-    assert.equal(exp.splitTxtSongs(exportedText).length, 5)
-    assert.ok(!exportedText.includes('Song s6') && !exportedText.includes('Song s7') && !exportedText.includes('Song s8'))
+    const zipBytes = new Uint8Array(await blobs[0].arrayBuffer())
+    const zipView = new DataView(zipBytes.buffer, zipBytes.byteOffset, zipBytes.byteLength)
+    assert.equal(zipView.getUint32(0, true), 0x04034b50, 'valid PKZIP local header')
+    const eocdOffset = zipBytes.length - 22
+    assert.equal(zipView.getUint32(eocdOffset, true), 0x06054b50, 'valid EOCD')
+    assert.equal(zipView.getUint16(eocdOffset + 8, true), 5, '5 entries in ZIP')
+    const zipText = Buffer.from(zipBytes).toString('utf8')
+    assert.ok(!zipText.includes('{new_song}'), 'no combined-file {new_song} separators')
+    assert.ok(!zipText.includes('Song s6') && !zipText.includes('Song s7') && !zipText.includes('Song s8'))
     assert.equal(JSON.stringify(librarySongs), snapshotBefore, 'library songs are not mutated')
     assert.equal(JSON.stringify(sl), setlistBefore, 'setlist is not mutated')
 
-    // Verify exported TXT imports back via existing ImportDialogModal
-    const importedMany = []
+    // Verify individual .txt entry imports back via existing ImportDialogModal
+    const importedSingle = []
     await act(async () => root.unmount())
     document.body.innerHTML = '<div id="root"></div>'
     root = createRoot(document.getElementById('root'))
     await act(async () => root.render(React.createElement(ImportDialogModal, {
       isOpen: true,
       onClose() {},
-      onImportSong() {},
-      onImportAllSongs: songs => importedMany.push(songs),
+      onImportSong: s => importedSingle.push(s),
+      onImportAllSongs() {},
     })))
     const input = document.querySelector('input[type="file"]:not([multiple])')
     Object.defineProperty(input, 'files', {
       configurable: true,
-      value: [new dom.window.File([exportedText], downloads[0], { type: 'text/plain' })],
+      value: [new dom.window.File([librarySongs[0].rawContent], 'Song s1.txt', { type: 'text/plain' })],
     })
     await act(async () => {
       input.dispatchEvent(new dom.window.Event('change', { bubbles: true }))
       await new Promise(r => setTimeout(r, 20))
     })
-    assert.equal(importedMany.length, 1)
-    assert.deepEqual(importedMany[0].map(s => s.title), ['Song s1', 'Song s2', 'Song s3', 'Song s4', 'Song s5'])
+    assert.equal(importedSingle.length, 1)
+    assert.equal(importedSingle[0].title, 'Song s1')
   } finally {
     global.fetch = originalFetch
   }

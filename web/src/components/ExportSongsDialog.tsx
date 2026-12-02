@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { X, Download, Search, FileText, Printer } from 'lucide-react'
+import { X, Download, Search, FileArchive, Printer } from 'lucide-react'
 import type { ActiveSongState } from '../types/gtar'
-import { downloadText, printSongs, songsToTxt, type ExportKeyMode } from '../utils/songExport'
+import { downloadBlob, printSongs, songsToZip, type ExportKeyMode } from '../utils/songExport'
 import { ExportSongsHelp } from './menuHelp'
 
 export interface ExportSongsScopeInfo {
@@ -20,13 +20,13 @@ interface Props {
   onClose: () => void
 }
 
-/** #149 S5: Songs Library ⋯ → Export songs… (TXT / PDF), and #646 setlist emergency export. Local only; songs are not changed. */
+/** #149 S5: Songs Library ⋯ → Export songs… (ZIP / PDF), and #646 setlist emergency export. Local only; songs are not changed. */
 export function ExportSongsDialog({ songs, preselected = [], setlistScope, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const exportable = useMemo(() => songs.filter(s => s.id !== undefined && s.rawContent?.trim()), [songs])
   const [chosen, setChosen] = useState<Set<string>>(() => new Set(preselected.map(String)))
   const [query, setQuery] = useState('')
-  const [format, setFormat] = useState<'txt' | 'pdf'>('txt')
+  const [format, setFormat] = useState<'zip' | 'pdf'>('zip')
   const [keyMode, setKeyMode] = useState<ExportKeyMode>('saved')
   const [message, setMessage] = useState('')
 
@@ -50,9 +50,9 @@ export function ExportSongsDialog({ songs, preselected = [], setlistScope, onClo
 
   const run = () => {
     if (!selected.length) return
-    if (format === 'txt') {
-      const { filename, text } = songsToTxt(selected)
-      downloadText(filename, text)
+    if (format === 'zip') {
+      const { filename, blob } = songsToZip(selected)
+      downloadBlob(filename, blob)
       setMessage(`Saved ${filename}.`)
     } else if (printSongs(selected, keyMode)) {
       setMessage('Print dialog opened. Choose “Save as PDF”.')
@@ -92,7 +92,7 @@ export function ExportSongsDialog({ songs, preselected = [], setlistScope, onClo
               Export Songs
             </h2>
             <p className="text-xs text-app-muted truncate">
-              {setlistScope ? `Setlist: ${setlistScope.setlistName} · ChordPro or PDF` : 'ChordPro text or printable PDF'}
+              {setlistScope ? `Setlist: ${setlistScope.setlistName} · ChordPro ZIP or PDF` : 'ChordPro ZIP or printable PDF'}
             </p>
           </div>
         </div>
@@ -117,7 +117,7 @@ export function ExportSongsDialog({ songs, preselected = [], setlistScope, onClo
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <label
               className={`flex items-start gap-3 p-3 rounded-xl border transition-all cursor-pointer ${
-                format === 'txt'
+                format === 'zip'
                   ? 'bg-app-base border-app-action shadow-xs ring-1 ring-app-action/40 text-app-heading'
                   : 'bg-app-base/50 border-app-border/70 hover:border-app-action/50 hover:bg-app-base text-app-text'
               }`}
@@ -125,18 +125,18 @@ export function ExportSongsDialog({ songs, preselected = [], setlistScope, onClo
               <input
                 type="radio"
                 name="export-format"
-                data-testid="export-format-txt"
-                checked={format === 'txt'}
-                onChange={() => setFormat('txt')}
+                data-testid="export-format-zip"
+                checked={format === 'zip'}
+                onChange={() => setFormat('zip')}
                 className="accent-app-action w-4 h-4 mt-0.5 shrink-0 cursor-pointer"
               />
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 font-semibold text-xs sm:text-sm">
-                  <FileText className="w-3.5 h-3.5 text-app-action shrink-0" aria-hidden="true" />
-                  <span>TXT (ChordPro)</span>
+                  <FileArchive className="w-3.5 h-3.5 text-app-action shrink-0" aria-hidden="true" />
+                  <span>ZIP (ChordPro)</span>
                 </div>
                 <p className="text-[11px] text-app-muted mt-0.5 leading-tight">
-                  Plain text chart for backup & sharing
+                  Individual .txt ChordPro files in a ZIP archive
                 </p>
               </div>
             </label>
@@ -215,11 +215,7 @@ export function ExportSongsDialog({ songs, preselected = [], setlistScope, onClo
           </fieldset>
         ) : (
           <div className="p-2.5 rounded-xl bg-app-base/60 border border-app-border/70 text-xs text-app-muted leading-relaxed">
-            TXT saves original stored charts and metadata as stored without changing songs or setlist transpose settings. Multiple songs are grouped in one file, separated by{' '}
-            <code className="px-1.5 py-0.5 rounded bg-app-surface border border-app-border/80 font-mono text-[11px] text-app-heading">
-              {'{new_song}'}
-            </code>
-            .
+            ZIP downloads one standalone <code className="px-1.5 py-0.5 rounded bg-app-surface border border-app-border/80 font-mono text-[11px] text-app-heading">.txt</code> ChordPro file per selected song, preserving original stored charts and metadata without changing songs or setlist transpose settings.
           </div>
         )}
 

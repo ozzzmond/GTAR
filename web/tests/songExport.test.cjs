@@ -78,7 +78,7 @@ const render = async (el, props) => {
   await act(async () => root.render(React.createElement(el, props)))
 }
 
-test('dialog: nothing preselected by default; TXT downloads the chosen songs', async () => {
+test('dialog: nothing preselected by default; ZIP downloads the chosen songs as MM-DD-YYYY-HHMM-songs.zip', async () => {
   const urls = []
   global.URL.createObjectURL = blob => { urls.push(blob); return 'blob:x' }
   global.URL.revokeObjectURL = () => {}
@@ -86,9 +86,13 @@ test('dialog: nothing preselected by default; TXT downloads the chosen songs', a
   dom.window.HTMLAnchorElement.prototype.click = function () { clicks.push(this.download) }
   await render(ExportSongsDialog, { songs: [song('a'), song('b')], onClose() {} })
   assert.equal(document.querySelector('[data-testid="export-run-btn"]').disabled, true)
+  assert.ok(document.querySelector('[data-testid="export-format-zip"]').checked)
+  assert.match(document.querySelector('[data-testid="export-songs-dialog"]').textContent, /ZIP \(ChordPro\)/)
   await act(async () => document.querySelectorAll('input[type="checkbox"]')[1].click())
+  assert.match(document.querySelector('[data-testid="export-run-btn"]').textContent, /Export 1 ZIP/)
   await act(async () => document.querySelector('[data-testid="export-run-btn"]').click())
-  assert.deepEqual(clicks, ['Song b.txt'])
+  assert.equal(clicks.length, 1)
+  assert.match(clicks[0], /^\d{2}-\d{2}-\d{4}-\d{4}-songs\.zip$/)
   assert.equal(urls.length, 1)
 })
 
