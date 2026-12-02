@@ -1664,6 +1664,7 @@ function LibraryApp() {
           activeView={activeView}
           onViewChange={(view) => navigateSafely(() => setActiveView(view))}
           song={currentSong}
+          followSetlist={followSetlist}
           allSongs={songs}
           songsCount={songs.length}
           deletedSongsCount={deletedSongs.length + deletedSetlists.length}

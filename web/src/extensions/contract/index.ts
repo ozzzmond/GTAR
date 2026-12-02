@@ -40,6 +40,12 @@ export interface FollowObservation {
   // Arrangement-ordered group names and slide text of the active presentation; memory-only, never logged.
   readonly structure?: Readonly<{ presentationUuid: string; groups: readonly Readonly<{ name: string; slides: readonly string[] }>[] }>
 }
+// Manual setup check only: group names and slide text (with enabled flags) of the active presentation. Memory-only.
+export interface PresentationCheckData {
+  readonly presentationUuid: string
+  readonly title: string
+  readonly groups: readonly Readonly<{ name: string; slides: readonly Readonly<{ text: string; enabled: boolean }>[] }>[]
+}
 export interface FollowSnapshot extends FollowObservation { readonly session: number; readonly connection: number; readonly identityRevision: number }
 export interface ExtensionContext {
   /** Approved Band Sync transport only; no library or Stage control API. */
@@ -52,6 +58,7 @@ export interface ExtensionContext {
   publishFollowSnapshot?(snapshot: FollowObservation): void
   setFollowRefresh?(refresh: () => void): void
   setCurrentSlideRead?(read: (signal: AbortSignal) => Promise<void>): void
+  setPresentationCheck?(read: (signal: AbortSignal) => Promise<PresentationCheckData | null>): void
   recordSuccessfulConnection?(host: string): void
 }
 export interface StageSyncPosition {
