@@ -60,5 +60,5 @@ export function useAutoLiveLyrics(manual: ReturnType<typeof useLiveLyrics>, song
   // Validate all matched geometry for a unique section; never choose a duplicate line occurrence.
   return { ...manual, section, automaticMode: true, confirmed, canConfirm: false, status,
     activeLineIds: positioned ? positionIds : confirmed ? manual.matchedLineIds : noLines,
-    scrollRange: positioned ? (manual.positionRanges.length === 1 ? manual.positionRanges[0] : null) : section ? [...manual.matchedLineIds] : confirmed && manual.matchingRanges.length === 1 ? manual.matchingRanges[0] : null }
+    scrollRange: positioned ? (positionIds.size ? [...positionIds] : null) : section ? [...manual.matchedLineIds] : confirmed && manual.matchingRanges.length === 1 ? manual.matchingRanges[0] : null }
 }

@@ -14,6 +14,9 @@ Module._resolveFilename = function(request, parent, ...args) {
 for (const ext of ['.ts', '.tsx']) require.extensions[ext] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8').replaceAll('import.meta.env', '({DEV:false})'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText, filename)
 const { projectLyrics, matchLiveLyrics, matchLiveLyricRanges, lyricTokens, resolveLiveLyricSection } = require('../src/utils/liveLyrics.ts')
 const { parseGtarSong } = require('../src/utils/songParser.ts')
+const React = require('react')
+const { renderToStaticMarkup } = require('react-dom/server')
+const { SongLineRenderer } = require('../src/components/SongLineRenderer.tsx')
 const { chartSectionSteps, resolvePositionSection, sectionChordLineIds } = require('../src/utils/presentationPosition.ts')
 const { presentationStructure, buildUrl, activePath } = require('../src/extensions/propresenter-follower/index.ts')
 
@@ -81,4 +84,13 @@ test('same lyric twice in one group reports the slide occurrence', () => {
   assert.deepEqual(at(0), { rank: 0, total: 2 })
   assert.deepEqual(at(2), { rank: 1, total: 2 })
   assert.deepEqual(resolvePositionSection(twice, uuid, 1, 'x y z', step).occurrence, { rank: 0, total: 1 })
+})
+
+test('a chord-only line carries the live highlight marker, and only when active', () => {
+  const lines = parseGtarSong(chart, 0).lines
+  const ids = sectionChordLineIds(lines, header(4))
+  const html = active => renderToStaticMarkup(React.createElement(SongLineRenderer, { lines, fontSizePx: 24, activeLineIds: active }))
+  const marked = html(ids).match(/data-live-lyric="true"/g) ?? []
+  assert.equal(marked.length, ids.size)
+  assert.equal(html(new Set()).includes('data-live-lyric'), false)
 })
