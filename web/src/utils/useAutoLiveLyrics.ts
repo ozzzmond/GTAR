@@ -47,7 +47,7 @@ export function useAutoLiveLyrics(manual: ReturnType<typeof useLiveLyrics>, song
   // A verified slide position (group order and live slide text match the chart) decides the section even
   // when lyrics repeat or the slide has none; otherwise the lyric-only rules below apply unchanged.
   const positioned = fresh && charts.consistent && !!manual.position
-  const positionIds: ReadonlySet<number> = new Set(manual.positionRanges.flat())
+  const positionIds: ReadonlySet<number> = manual.positionChordIds.size ? manual.positionChordIds : new Set(manual.positionRanges.flat())
   const confirmed = positioned || fresh && charts.consistent && !shared && manual.matchingRanges.length > 0
   const status = positioned ? 'Live lyrics on - section from slide position'
     : !eligible ? 'Auto lyrics neutral - waiting for a settled eligible song'

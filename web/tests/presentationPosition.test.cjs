@@ -14,7 +14,7 @@ Module._resolveFilename = function(request, parent, ...args) {
 for (const ext of ['.ts', '.tsx']) require.extensions[ext] = (module, filename) => module._compile(ts.transpileModule(fs.readFileSync(filename, 'utf8').replaceAll('import.meta.env', '({DEV:false})'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText, filename)
 const { projectLyrics, matchLiveLyrics, matchLiveLyricRanges, lyricTokens, resolveLiveLyricSection } = require('../src/utils/liveLyrics.ts')
 const { parseGtarSong } = require('../src/utils/songParser.ts')
-const { chartSectionSteps, resolvePositionSection } = require('../src/utils/presentationPosition.ts')
+const { chartSectionSteps, resolvePositionSection, sectionChordLineIds } = require('../src/utils/presentationPosition.ts')
 const { presentationStructure, buildUrl, activePath } = require('../src/extensions/propresenter-follower/index.ts')
 
 // Synthetic song shaped like a repeated bridge: same words in Bridge 1 and Bridge 2, different chords.
@@ -64,4 +64,12 @@ test('structure projection drops notes and refuses disabled or malformed slides'
   assert.equal(presentationStructure({ presentation: {} }, uuid), null)
   assert.equal(buildUrl('192.168.1.2', activePath), 'http://192.168.1.2:1025/v1/presentation/active')
   assert.throws(() => buildUrl('192.168.1.2', '/v1/presentation/other'))
+})
+
+test('lyric-free section highlights only its own chord lines', () => {
+  const lines = parseGtarSong(chart, 0).lines
+  const ids = [...sectionChordLineIds(lines, header(4))]
+  assert.ok(ids.length > 0)
+  assert.ok(ids.every(id => id > header(4) && id < header(5) && ['CHORD_ROW', 'CHORD_PRO'].includes(lines[id].type)))
+  assert.equal(sectionChordLineIds(lines, header(2)).size > 0, true)
 })

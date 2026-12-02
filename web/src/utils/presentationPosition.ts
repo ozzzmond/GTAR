@@ -50,3 +50,12 @@ export function resolvePositionSection(
   }
   return null
 }
+
+// Chord lines of one section, for lyric-free slides where there is no lyric line to highlight.
+export function sectionChordLineIds(lines: readonly SongLine[], headerLineId: number): Set<number> {
+  const ids = new Set<number>()
+  for (let id = headerLineId + 1; id < lines.length && lines[id].type !== 'SECTION_HEADER'; id++) {
+    if (lines[id].type === 'CHORD_ROW' || lines[id].type === 'CHORD_PRO') ids.add(id)
+  }
+  return ids
+}
