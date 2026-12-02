@@ -110,16 +110,19 @@ function plan(root, tag, expectedSha, controllerRef, controllerSha) {
     return candidates.length === 1 && runtimeContract(root, sha, false)
   }
   must(abandoned || pkg(baselineSha) === baseline.slice(1) || derived(baselineSha), 'Baseline tagged metadata conflicts with release identity')
-  const mainDevTags = mainSha === baselineSha ? [] : git('tag', '--points-at', mainSha).split('\n').filter(Boolean)
-    .flatMap(t => { try { const p = parseDevTag(t); return p.promotable && !HISTORICAL_TAG_EXCEPTIONS[t] ? [p] : [] } catch { return [] } })
-  must(mainDevTags.length <= 1, 'Ambiguous DEV checkpoint tags at main')
   let currentProdTag = baseline
-  if (mainDevTags.length === 1) {
-    const mainCheckpoint = inspectCheckpoint(root, mainDevTags[0].tag)
-    must(mainCheckpoint.promotable !== false && mainCheckpoint.sha === mainSha, 'Invalid DEV checkpoint at main')
-    must(runtimeContract(root, mainSha, false), 'main missing runtime identity contract')
-    must(compareProdTags(mainCheckpoint.prodTag, baseline) > 0, 'main checkpoint PROD version must exceed baseline')
-    currentProdTag = mainCheckpoint.prodTag
+  if (mainSha !== baselineSha && pkg(mainSha) !== baseline.slice(1) && runtimeContract(root, mainSha, false)) {
+    const mainDevTags = git('tag', '--points-at', mainSha).split('\n').filter(Boolean)
+      .flatMap(t => { try { const p = parseDevTag(t); return p.promotable && !HISTORICAL_TAG_EXCEPTIONS[t] ? [p] : [] } catch { return [] } })
+    must(mainDevTags.length <= 1, 'Ambiguous DEV checkpoint tags at main')
+    if (mainDevTags.length === 1) {
+      const mainCheckpoint = inspectCheckpoint(root, mainDevTags[0].tag)
+      must(mainCheckpoint.promotable !== false && mainCheckpoint.sha === mainSha, 'Invalid DEV checkpoint at main')
+      must(compareProdTags(mainCheckpoint.prodTag, baseline) > 0, 'main checkpoint PROD version must exceed baseline')
+      currentProdTag = mainCheckpoint.prodTag
+    } else {
+      must(abandoned || derived(baselineSha), 'main package/baseline discrepancy requires reviewed reconciliation')
+    }
   } else {
     must(pkg(mainSha) === baseline.slice(1) || (runtimeContract(root, mainSha, false) && (abandoned || derived(baselineSha))) ||
       legacyReconciliation(root, baseline, baselineSha, mainSha), 'main package/baseline discrepancy requires reviewed reconciliation')
