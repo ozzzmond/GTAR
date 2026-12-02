@@ -74,7 +74,7 @@ test('#346 QR dialog Export JSON downloads the existing single-setlist format', 
     assert.equal(button('Share Link'), undefined)
     await click(button('Export JSON'))
     assert.equal(downloads.length, 1)
-    assert.match(downloads[0].filename, /^\d{2}-\d{2}-\d{4}-\d{4}-setlist\.json$/)
+    assert.equal(downloads[0].filename, 'Second-setlist.json')
     const payload = JSON.parse(await downloads[0].blob.text())
     assert.equal(payload.exportType, 'SINGLE_SETLIST')
     assert.equal(payload.setlist.name, 'Second')

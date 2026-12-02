@@ -221,8 +221,8 @@ export function createSingleSetlistPayload(setlist: WebSetlist, songs: ActiveSon
     exportType: 'SINGLE_SETLIST', setlist: { ...setlist, songs: resolved } }
 }
 
-export function exportSingleSetlistJson(setlist: WebSetlist, songs: ActiveSongState[], date = new Date()): string {
-  const filename = setlistExportFileName(date)
+export function exportSingleSetlistJson(setlist: WebSetlist, songs: ActiveSongState[]): string {
+  const filename = setlistExportFileName(setlist.name)
   triggerDownload(JSON.stringify(createSingleSetlistPayload(setlist, songs), null, 2), filename)
   return filename
 }

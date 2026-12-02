@@ -18,21 +18,21 @@ export function formatExportTimestamp(date = new Date()): string {
 export const backupExportFileName = (date = new Date()): string =>
   `${formatExportTimestamp(date)}-backup.json`
 
-export const setlistExportFileName = (date = new Date()): string =>
-  `${formatExportTimestamp(date)}-setlist.json`
+export const setlistExportFileName = (setlistName: string): string =>
+  `${sanitizeExportBaseName(setlistName, 'export')}-setlist.json`
 
 export const songsZipExportFileName = (date = new Date()): string =>
   `${formatExportTimestamp(date)}-songs.zip`
 
 /**
- * Sanitizes a song title into a safe single-segment base filename (without extension).
+ * Sanitizes a user-facing name into a safe single-segment base filename (without extension).
  * Prevents directory traversal, path separators, control characters, and reserved characters
- * while preserving Unicode characters.
+ * while preserving readable spaces, hyphens, and Unicode characters.
  */
-export function sanitizeSongEntryBaseName(title: string, fallback = 'song'): string {
+export function sanitizeExportBaseName(name: string, fallback = 'export'): string {
   // Strip path separators, reserved filename characters, and ASCII control chars.
   // eslint-disable-next-line no-control-regex -- control characters are invalid in file names
-  let cleaned = String(title ?? '').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, ' ')
+  let cleaned = String(name ?? '').replace(/[\\/:*?"<>|\u0000-\u001f\u007f]+/g, ' ')
   // Collapse whitespace and trim leading/trailing dots and spaces to block '.' / '..' / hidden dot names.
   cleaned = cleaned.replace(/\s+/g, ' ').replace(/^[.\s]+|[.\s]+$/g, '')
   if (cleaned.length > 80) {
@@ -42,6 +42,10 @@ export function sanitizeSongEntryBaseName(title: string, fallback = 'song'): str
     return fallback
   }
   return cleaned
+}
+
+export function sanitizeSongEntryBaseName(title: string, fallback = 'song'): string {
+  return sanitizeExportBaseName(title, fallback)
 }
 
 /**
