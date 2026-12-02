@@ -366,6 +366,7 @@ export const SongLineRenderer: React.FC<SongLineRendererProps> = ({
                 key={idx}
                 data-stage-line="true"
                 data-line-index={idx + lineOffset}
+                data-live-lyric={activeLineIds?.has(idx + lineOffset) || undefined}
                 style={{
                   paddingTop: spacing.chordRowPt,
                   paddingBottom: spacing.chordRowPb,

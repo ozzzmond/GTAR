@@ -37,6 +37,8 @@ export interface FollowObservation {
   readonly live: boolean
   readonly presentation: Readonly<{ uuid: string; title: string; slideIndex: number | null }> | null
   readonly current: Readonly<{ uuid: string; text: string }> | null
+  // Arrangement-ordered group names and slide text of the active presentation; memory-only, never logged.
+  readonly structure?: Readonly<{ presentationUuid: string; groups: readonly Readonly<{ name: string; slides: readonly string[] }>[] }>
 }
 export interface FollowSnapshot extends FollowObservation { readonly session: number; readonly connection: number; readonly identityRevision: number }
 export interface ExtensionContext {
