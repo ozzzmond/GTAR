@@ -24,8 +24,8 @@ interface Runtime {
 function validStructure(value: NonNullable<FollowObservation['structure']>): boolean {
   let slides = 0
   return typeof value.presentationUuid === 'string' && Array.isArray(value.groups) && value.groups.length > 0 && value.groups.length <= 200 &&
-    value.groups.every(group => typeof group?.name === 'string' && group.name.length <= 200 && Array.isArray(group.slides) &&
-      group.slides.every(text => typeof text === 'string' && text.length <= 4000 && ++slides <= 1000))
+    value.groups.every((group: { name: string; slides: readonly string[] }) => typeof group?.name === 'string' && group.name.length <= 200 && Array.isArray(group.slides) &&
+      group.slides.every((text: string) => typeof text === 'string' && text.length <= 4000 && ++slides <= 1000))
 }
 export class ExtensionHost {
   private bandListeners = new Set<() => void>()
