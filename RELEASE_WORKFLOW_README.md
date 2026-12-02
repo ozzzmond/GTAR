@@ -35,11 +35,16 @@ Agent flow and handoff standard: [AGENTS.md](AGENTS.md#agent-handoff-standard)
 
 The dispatch-only `release.yml` retains the reviewed order: plan → exact-SHA Web
 validation → protected human approval → fresh full recheck → atomic non-force
-main/PROD-tag transaction → existing Cloudflare Pages Git build → production
-verification → terminal report. Dry run defaults to true, performs gates only,
-and claims no tests/build. There is no stage, APK, Gradle, signing, GitHub Release,
-Wrangler deployment, API deployment, source rewrite, automatic rollback or DEV
-baseline mutation. The active repository is Web/PWA only. Android stays frozen in its separate repository.
+`main` fast-forward (untagged PROD release candidate) → existing Cloudflare Pages
+Git build → production verification → terminal report. Dry run defaults to true,
+performs gates only, and claims no tests/build. Phase A does not create or
+require a PROD tag; after real-world QA, the owner manually creates the matching
+stable PROD tag on that exact tested SHA with no file edit, version bump, or
+additional commit. Phase B (`gtar1-export.cjs`) remains restricted to explicitly
+approved stable PROD tags. There is no stage, APK, Gradle, signing, GitHub
+Release, Wrangler deployment, API deployment, source rewrite, automatic rollback
+or DEV baseline mutation. The active repository is Web/PWA only. Android stays
+frozen in its separate repository.
 
 `release_metadata.cjs` remains the sole DEV parser and committed metadata reader;
 its preview CLI/exports remain compatible. `prod_controller.cjs` is trusted code
@@ -166,17 +171,17 @@ non-forced. It recomputes every gate and compares only `refs/heads/main`,
 against the validated plan, plus the protection/project fingerprint. It rereads
 these scoped refs immediately before push. Drift in any scoped ref blocks;
 `refs/pull/*` and unrelated tags are outside the snapshot.
-A pre-push hook verifies the server-advertised expected old main SHA and absent
-PROD tag; **both** updates must be present (a no-op main update cannot silently
-allow tag-only mutation). Receive-pack compares old refs atomically. The single
-`git push --atomic` fast-forwards main to the tested SHA and creates the lightweight
-computed PROD tag on that same SHA. Unsupported atomic push or non-fast-forward
-history is a blocker. No force flags, source commit, merge or rebase occurs.
+A pre-push hook verifies the server-advertised expected old main SHA;
+receive-pack compares old refs atomically. The single `git push --atomic`
+fast-forwards main to the tested SHA without creating a PROD tag. Unsupported
+atomic push or non-fast-forward history is a blocker. No force flags, source
+commit, merge or rebase occurs.
 
 Every push outcome is followed by read-only ref inspection, even after transport
-failure. Both refs exactly at checkpoint means `PROD_PROMOTED_BUT_UNVERIFIED` and
-continues to verification; unchanged main plus absent tag means `NOT_PROMOTED`;
-partial, conflicting or unreadable refs mean `AMBIGUOUS_REFS_MANUAL_REVIEW`.
+failure. `main` at checkpoint with absent PROD tag means
+`PROD_PROMOTED_BUT_UNVERIFIED` and continues to verification; unchanged main plus
+absent tag means `NOT_PROMOTED`; partial, unexpected PROD tag, conflicting or
+unreadable refs mean `AMBIGUOUS_REFS_MANUAL_REVIEW`.
 No blind retry occurs. An unknown state is recorded before push for interrupted
 runners. Never rerun a mutation to recover an ambiguous result: inspect refs/run
 outputs first. PROD tags are create-only. New-scheme DEV tags `v1.1.*-dev.*` may move before
@@ -187,7 +192,10 @@ the tag ruleset to exclude `v1.1.*-dev.*`. Historical tags remain untouched.
 
 Package version and GTAR_DEV_VERSION remain tested DEV source stamps. Pages main
 requires its full CF_PAGES_COMMIT_SHA to equal HEAD, one exact clean DEV tag,
-consistent committed metadata, and its computed PROD tag at the same commit.
+and consistent committed metadata. A matching PROD tag on that exact commit is
+optional (present for historical tagged releases and post-QA owner-tagged stable
+releases, absent for untagged Phase A release candidates); any colliding or
+local-only PROD tag fails closed.
 The helper fetches tags from the authority URL in
 [`.github/release_repository.cjs`](.github/release_repository.cjs) and
 checks selected tag objects against canonical remote refs. Checkout origin may
@@ -227,8 +235,8 @@ final deploy stage; and creation time strictly after the recorded push-start
 boundary. The deployment must still be canonical. This also binds new production
 proof to a new main push, because preflight forbids main already at the checkpoint.
 It checks immutable Pages deployment `release.json` against the computed version,
-source tag and full SHA and rechecks main/PROD refs. Only then is `VERIFIED_PROD`
-emitted. Any missing API field/credential, stale/preview/manual deployment,
+source tag and full SHA and rechecks `main` at the exact SHA with the candidate
+PROD tag still absent. Only then is `VERIFIED_PROD` emitted. Any missing API field/credential, stale/preview/manual deployment,
 untrusted project/source, failed build, or runtime mismatch fails closed.
 
 Environment protection, read/push secret provisioning, Pages production-branch

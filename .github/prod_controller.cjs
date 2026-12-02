@@ -110,10 +110,23 @@ function plan(root, tag, expectedSha, controllerRef, controllerSha) {
     return candidates.length === 1 && runtimeContract(root, sha, false)
   }
   must(abandoned || pkg(baselineSha) === baseline.slice(1) || derived(baselineSha), 'Baseline tagged metadata conflicts with release identity')
-  must(pkg(mainSha) === baseline.slice(1) || (runtimeContract(root, mainSha, false) && (abandoned || derived(baselineSha))) ||
-    legacyReconciliation(root, baseline, baselineSha, mainSha), 'main package/baseline discrepancy requires reviewed reconciliation')
+  const mainDevTags = mainSha === baselineSha ? [] : git('tag', '--points-at', mainSha).split('\n').filter(Boolean)
+    .flatMap(t => { try { const p = parseDevTag(t); return p.promotable && !HISTORICAL_TAG_EXCEPTIONS[t] ? [p] : [] } catch { return [] } })
+  must(mainDevTags.length <= 1, 'Ambiguous DEV checkpoint tags at main')
+  let currentProdTag = baseline
+  if (mainDevTags.length === 1) {
+    const mainCheckpoint = inspectCheckpoint(root, mainDevTags[0].tag)
+    must(mainCheckpoint.promotable !== false && mainCheckpoint.sha === mainSha, 'Invalid DEV checkpoint at main')
+    must(runtimeContract(root, mainSha, false), 'main missing runtime identity contract')
+    must(compareProdTags(mainCheckpoint.prodTag, baseline) > 0, 'main checkpoint PROD version must exceed baseline')
+    currentProdTag = mainCheckpoint.prodTag
+  } else {
+    must(pkg(mainSha) === baseline.slice(1) || (runtimeContract(root, mainSha, false) && (abandoned || derived(baselineSha))) ||
+      legacyReconciliation(root, baseline, baselineSha, mainSha), 'main package/baseline discrepancy requires reviewed reconciliation')
+  }
+  must(compareProdTags(parsed.prodTag, currentProdTag) > 0, 'PROD version must exceed current deployed PROD version')
   must(runtimeContract(root, expectedSha), 'Tag-derived runtime identity contract missing/different from controller')
-  return { ...parsed, sha: expectedSha, devSha, mainSha, baseline, baselineSha, controllerSha }
+  return { ...parsed, sha: expectedSha, devSha, mainSha, baseline, baselineSha, currentProdTag, controllerSha }
 }
 function runtimeContract(root, sha, exact = true) {
   const git = gitAt(root)
@@ -291,7 +304,7 @@ function freshContract(p, e, refs, protection) {
 function remoteRefs(root) { return gitAt(root)('ls-remote', '--refs', 'origin').split('\n').filter(Boolean).map(line => line.split(/\s+/)).reduce((o, [sha, ref]) => ({ ...o, [ref]: sha }), {}) }
 function classify(refs, p) {
   const main = refs['refs/heads/main'], tag = refs[`refs/tags/${p.prodTag}`]
-  if (main === p.sha && tag === p.sha) return 'PROD_PROMOTED_BUT_UNVERIFIED'
+  if (main === p.sha && !tag) return 'PROD_PROMOTED_BUT_UNVERIFIED'
   if (main === p.mainSha && !tag) return 'NOT_PROMOTED'
   return 'AMBIGUOUS_REFS_MANUAL_REVIEW'
 }
@@ -301,9 +314,9 @@ function promote(root, p, runner = spawnSync, inspect = remoteRefs) {
   must(before['refs/heads/main'] === p.mainSha && before['refs/heads/dev'] === p.sha && !before[`refs/tags/${p.prodTag}`], 'Refs stale before push')
   // pre-push receives server-advertised old SHA; git receive-pack CAS rejects a later race.
   const hooks = path.join(root, '.git', 'promotion-hooks'); mkdirSync(hooks, { recursive: true })
-  writeFileSync(path.join(hooks, 'pre-push'), `#!/bin/sh\nsaw_main=0\nsaw_tag=0\nwhile read local_ref local_sha remote_ref remote_sha; do\ncase "$remote_ref" in\nrefs/heads/main) saw_main=1; [ "$remote_sha" = "${p.mainSha}" ] && [ "$local_sha" = "${p.sha}" ] || exit 1 ;;\nrefs/tags/${p.prodTag}) saw_tag=1; [ "$remote_sha" = "${'0'.repeat(40)}" ] && [ "$local_sha" = "${p.sha}" ] || exit 1 ;;\n*) exit 1 ;;\nesac\ndone\n[ "$saw_main" = 1 ] && [ "$saw_tag" = 1 ]\n`, { mode: 0o700 })
+  writeFileSync(path.join(hooks, 'pre-push'), `#!/bin/sh\nsaw_main=0\nwhile read local_ref local_sha remote_ref remote_sha; do\ncase "$remote_ref" in\nrefs/heads/main) saw_main=1; [ "$remote_sha" = "${p.mainSha}" ] && [ "$local_sha" = "${p.sha}" ] || exit 1 ;;\n*) exit 1 ;;\nesac\ndone\n[ "$saw_main" = 1 ]\n`, { mode: 0o700 })
   const started = new Date().toISOString()
-  const r = runner('git', ['-c', `core.hooksPath=${hooks}`, 'push', '--atomic', 'origin', `${p.sha}:refs/heads/main`, `${p.sha}:refs/tags/${p.prodTag}`], { cwd: root, encoding: 'utf8', stdio: 'pipe' })
+  const r = runner('git', ['-c', `core.hooksPath=${hooks}`, 'push', '--atomic', 'origin', `${p.sha}:refs/heads/main`], { cwd: root, encoding: 'utf8', stdio: 'pipe' })
   // Always inspect, including transport errors. Never retry, force or roll back.
   let state
   try { state = classify(inspect(root), p) } catch { state = 'AMBIGUOUS_REFS_MANUAL_REVIEW' }
@@ -343,7 +356,7 @@ async function main(mode, e = process.env) {
         await verifyStage('runtime-identity', () => runtimeProof(identity, e.EXPECTED_SHA, e.PROD_TAG))
         await verifyStage('git-refs', () => {
           const refs = remoteRefs(root)
-          must(refs['refs/heads/main'] === e.EXPECTED_SHA && refs[`refs/tags/${e.PROD_TAG}`] === e.EXPECTED_SHA, 'Production refs changed during verification')
+          must(refs['refs/heads/main'] === e.EXPECTED_SHA && !refs[`refs/tags/${e.PROD_TAG}`], 'Production refs changed during verification')
         })
         emit({ state: 'VERIFIED_PROD', ...proof }); return
       } catch (error) {

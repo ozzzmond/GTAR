@@ -167,21 +167,25 @@ test('untagged main installation and ancestry reconciliation cannot release prod
   assert.equal(f.git('ls-remote', '--refs', 'origin'), before)
 })
 
-test('atomic non-force promotion preserves exact source tree and never changes dev', t => {
+test('atomic non-force promotion preserves exact source tree and never changes dev or create PROD tag', t => {
   const f = fixture(t), p = f.plan(), tree = f.git('rev-parse', `${f.sha}^{tree}`)
   const result = C.promote(f.repo, p)
   assert.equal(result.state, 'PROD_PROMOTED_BUT_UNVERIFIED'); assert.equal(result.pushExit, 0)
-  const refs = f.git('ls-remote', '--refs', 'origin'); assert.ok(refs.includes(`${f.sha}\trefs/tags/${p.prodTag}`)); assert.ok(refs.includes(`${f.sha}\trefs/heads/main`)); assert.ok(refs.includes(`${f.sha}\trefs/heads/dev`))
+  const refs = f.git('ls-remote', '--refs', 'origin')
+  assert.ok(!refs.includes(`refs/tags/${p.prodTag}`))
+  assert.ok(refs.includes(`${f.sha}\trefs/heads/main`)); assert.ok(refs.includes(`${f.sha}\trefs/heads/dev`))
   assert.equal(f.git('rev-parse', `${f.sha}^{tree}`), tree)
   assert.throws(() => C.promote(f.repo, p), /stale/)
 })
-test('lost push response recovers by refs; rejection does not retry; partial/unknown refs require review', t => {
+test('lost push response recovers by refs; rejection does not retry; unexpected tag or unknown refs require review', t => {
   const f = fixture(t), p = f.plan(); let calls = 0
   const result = C.promote(f.repo, p, (...args) => { calls++; spawnSync(...args); return { status: 1 } })
   assert.equal(calls, 1); assert.equal(result.state, 'PROD_PROMOTED_BUT_UNVERIFIED')
   const g = fixture(t), q = g.plan(); let rejected = 0
   assert.equal(C.promote(g.repo, q, () => { rejected++; return { status: 1 } }).state, 'NOT_PROMOTED'); assert.equal(rejected, 1)
-  assert.equal(C.classify({ 'refs/heads/main': q.sha }, q), 'AMBIGUOUS_REFS_MANUAL_REVIEW')
+  assert.equal(C.classify({ 'refs/heads/main': q.sha }, q), 'PROD_PROMOTED_BUT_UNVERIFIED')
+  assert.equal(C.classify({ 'refs/heads/main': q.sha, [`refs/tags/${q.prodTag}`]: q.sha }, q), 'AMBIGUOUS_REFS_MANUAL_REVIEW')
+  assert.equal(C.classify({ 'refs/heads/main': q.mainSha, [`refs/tags/${q.prodTag}`]: q.sha }, q), 'AMBIGUOUS_REFS_MANUAL_REVIEW')
   let reads = 0
   assert.equal(C.promote(g.repo, q, () => ({ status: 1 }), () => { if (++reads === 1) return { 'refs/heads/main': q.mainSha, 'refs/heads/dev': q.sha }; throw new Error('offline') }).state, 'AMBIGUOUS_REFS_MANUAL_REVIEW')
 })
@@ -191,20 +195,23 @@ test('advertised main race rejects before mutation; unsupported atomic push fail
     f.git('--git-dir', f.remote, 'update-ref', 'refs/heads/main', f.sha)
     return spawnSync(cmd, args, opts)
   })
-  assert.notEqual(result.pushExit, 0); assert.equal(result.state, 'AMBIGUOUS_REFS_MANUAL_REVIEW')
+  assert.notEqual(result.pushExit, 0); assert.equal(result.state, 'PROD_PROMOTED_BUT_UNVERIFIED')
   assert.ok(!f.git('ls-remote', '--refs', 'origin').includes(`refs/tags/${p.prodTag}`))
   const g = fixture(t); g.git('--git-dir', g.remote, 'config', 'receive.advertiseAtomic', 'false')
   assert.equal(C.promote(g.repo, g.plan()).state, 'NOT_PROMOTED')
 })
-test('main build identity derives exact DEV and PROD tags without source rewrites', t => {
+test('main build identity derives exact DEV checkpoint for untagged RC and optional matching PROD tag without source rewrites', t => {
   const f = fixture(t), env = { CF_PAGES_BRANCH: 'main', CF_PAGES_COMMIT_SHA: f.sha }
   const adapter = (...args) => f.git(...args.map(a => a === CANONICAL_REPOSITORY ? 'origin' : a))
   assert.equal(resolveReleaseIdentity(f.repo, { CF_PAGES_BRANCH: 'dev' }), null)
-  assert.throws(() => resolveReleaseIdentity(f.repo, env, adapter), /release tag missing/)
-  C.promote(f.repo, f.plan())
   const before = f.git('status', '--porcelain')
   assert.deepEqual(resolveReleaseIdentity(f.repo, env, adapter), { version: '1.1.119', sourceTag: f.tag, sha: f.sha })
+  C.promote(f.repo, f.plan())
+  assert.deepEqual(resolveReleaseIdentity(f.repo, env, adapter), { version: '1.1.119', sourceTag: f.tag, sha: f.sha })
   assert.equal(f.git('status', '--porcelain'), before)
+  // Owner-controlled stable tag on exact tested SHA produces identical identity with no commit or file edit.
+  f.git('tag', 'v1.1.119', f.sha); f.git('push', 'origin', 'refs/tags/v1.1.119')
+  assert.deepEqual(resolveReleaseIdentity(f.repo, env, adapter), { version: '1.1.119', sourceTag: f.tag, sha: f.sha })
   assert.throws(() => resolveReleaseIdentity(f.repo, { ...env, CF_PAGES_COMMIT_SHA: 'bad' }, adapter), /full commit/)
   assert.throws(() => resolveReleaseIdentity(f.repo, { ...env, VITE_APP_ENV: 'debug' }, adapter), /debug/)
   f.git('tag', 'v1.0.108-dev.12'); assert.throws(() => resolveReleaseIdentity(f.repo, env, adapter), /one exact clean/)
@@ -447,4 +454,55 @@ test('baseline plan, promote and CLI modes fail before any mutation', async t =>
   assert.equal(dev.tag, f.tag)
   assert.equal(dev.promotable, false)
   assert.equal(f.git('show-ref'), before)
+})
+
+test('GH693: consecutive untagged PROD RCs advance monotonically past stale stable tag and support tag-only promotion', t => {
+  const f = fixture(t, 'v1.1.11-dev.1')
+  const p1 = f.plan()
+  assert.equal(p1.baseline, 'v1.1.62')
+  assert.equal(p1.currentProdTag, 'v1.1.62')
+  assert.equal(p1.prodTag, 'v1.2.12')
+  assert.equal(C.promote(f.repo, p1).state, 'PROD_PROMOTED_BUT_UNVERIFIED')
+  assert.ok(!f.git('ls-remote', '--refs', 'origin').includes('refs/tags/v1.2.12'))
+  f.git('update-ref', 'refs/remotes/origin/main', f.sha)
+
+  let prevVersion = f.tag.slice(1)
+  const stamp = nextTag => {
+    const nextVersion = nextTag.slice(1)
+    for (const file of ['web/package.json', 'web/package-lock.json', 'web/src/types/gtar.ts', 'web/functions/lib/authCore.ts']) {
+      f.put(file, fs.readFileSync(path.join(f.repo, file), 'utf8').replaceAll(prevVersion, nextVersion))
+    }
+    prevVersion = nextVersion
+    f.git('add', '.'); f.git('commit', '-m', `checkpoint ${nextTag}`)
+    const s = f.git('rev-parse', 'HEAD')
+    f.git('tag', nextTag, s); f.git('update-ref', 'refs/heads/dev', s); f.git('update-ref', 'refs/remotes/origin/dev', s); f.git('push', 'origin', 'dev', `refs/tags/${nextTag}`)
+    return s
+  }
+
+  // Attempting to promote a candidate with the same PROD version (1.2.12) as the untagged RC on main fails closed.
+  const sameProdTag = 'v1.1.12-dev.0'
+  const sSame = stamp(sameProdTag)
+  assert.throws(() => C.plan(f.repo, sameProdTag, sSame, 'refs/heads/main', f.sha), /NON_PROMOTABLE/)
+
+  // Next promotable candidate (1.1.12-dev.1 -> 1.2.13) succeeds even though 1.2.12 is untagged.
+  const tag2 = 'v1.1.12-dev.1'
+  const sha2 = stamp(tag2)
+  const p2 = C.plan(f.repo, tag2, sha2, 'refs/heads/main', f.sha)
+  assert.equal(p2.baseline, 'v1.1.62')
+  assert.equal(p2.currentProdTag, 'v1.2.12')
+  assert.equal(p2.prodTag, 'v1.2.13')
+  assert.equal(C.promote(f.repo, p2).state, 'PROD_PROMOTED_BUT_UNVERIFIED')
+  assert.ok(!f.git('ls-remote', '--refs', 'origin').includes('refs/tags/v1.2.13'))
+  f.git('update-ref', 'refs/remotes/origin/main', sha2)
+
+  // Verify untagged RC identity on main, then owner-controlled stable tag-only promotion with no commit or file edit.
+  const adapter = (...args) => f.git(...args.map(a => a === CANONICAL_REPOSITORY ? 'origin' : a))
+  const env2 = { CF_PAGES_BRANCH: 'main', CF_PAGES_COMMIT_SHA: sha2 }
+  assert.deepEqual(resolveReleaseIdentity(f.repo, env2, adapter), { version: '1.2.13', sourceTag: tag2, sha: sha2 })
+  f.git('tag', 'v1.2.13', sha2); f.git('push', 'origin', 'refs/tags/v1.2.13')
+  assert.deepEqual(resolveReleaseIdentity(f.repo, env2, adapter), { version: '1.2.13', sourceTag: tag2, sha: sha2 })
+
+  // Mismatched/colliding PROD tag on wrong SHA fails closed.
+  f.git('tag', '-f', 'v1.2.13', f.mainSha); f.git('push', '-f', 'origin', 'refs/tags/v1.2.13')
+  assert.throws(() => resolveReleaseIdentity(f.repo, env2, adapter), /Canonical release tag missing\/mismatched/)
 })

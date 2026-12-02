@@ -71,14 +71,25 @@ function resolveReleaseIdentity(root, env = process.env, gitOverride) {
   const candidates = tags.flatMap(t => { try { const p = parseDevTag(t); return !p.promotable || HISTORICAL_TAG_EXCEPTIONS[t] ? [] : [p] } catch { return [] } })
   if (candidates.length !== 1) throw new Error('Build requires one exact clean DEV checkpoint tag')
   const checkpoint = inspectCheckpoint(root, candidates[0].tag)
+  const devRef = 'refs/tags/' + checkpoint.tag
+  const prodRef = 'refs/tags/' + checkpoint.prodTag
   const selected = production ? [checkpoint.tag, checkpoint.prodTag] : [checkpoint.tag]
   const refs = Object.fromEntries(git('ls-remote', '--refs', CANONICAL_REPOSITORY, ...selected.map(t => 'refs/tags/' + t))
     .split('\n').filter(Boolean).map(line => { const [object, ref] = line.split(/\s+/); return [ref, object] }))
-  if (checkpoint.sha !== sha || selected.some(t => !refs['refs/tags/' + t] ||
-    refs['refs/tags/' + t] !== git('rev-parse', 'refs/tags/' + t))) throw new Error('Canonical release tag missing/mismatched at build SHA')
-  if (validation) return null // Validate before tag creation; emit no release.json.
+  if (checkpoint.sha !== sha || !refs[devRef] || refs[devRef] !== git('rev-parse', devRef)) {
+    throw new Error('Canonical release tag missing/mismatched at build SHA')
+  }
+  if (validation) return null // Validate before promotion; emit no release.json.
   if (checkpoint.prodTag === ABANDONED_PROD.tag || sha === ABANDONED_PROD.sha) throw new Error('Abandoned PROD release cannot be rebuilt or reused')
-  if (!tags.includes(checkpoint.prodTag) || git('rev-parse', 'refs/tags/' + checkpoint.prodTag + '^{commit}') !== sha) throw new Error('Atomic PROD tag missing/mismatched at build SHA')
+  let localProdObject = null
+  try { localProdObject = git('rev-parse', '--verify', prodRef) } catch {}
+  if (refs[prodRef]) {
+    if (localProdObject !== refs[prodRef] || git('rev-parse', `${prodRef}^{commit}`) !== sha) {
+      throw new Error('Canonical release tag missing/mismatched at build SHA')
+    }
+  } else if (localProdObject) {
+    throw new Error('Local-only PROD tag cannot be used for release identity')
+  }
   return { version: checkpoint.prodTag.slice(1), sourceTag: checkpoint.tag, sha }
 }
 
