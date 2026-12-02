@@ -292,6 +292,8 @@ New or renamed tests await a human choice of primary category.
 - [onlineSourcesOptIn453.test.cjs](onlineSourcesOptIn453.test.cjs)
 - [onlineSourcesRow516.test.cjs](onlineSourcesRow516.test.cjs)
 - [onsongImport.test.cjs](onsongImport.test.cjs)
+- [presentationCheck.test.cjs](presentationCheck.test.cjs)
+- [presentationCheckPanel.test.cjs](presentationCheckPanel.test.cjs)
 - [presentationPosition.test.cjs](presentationPosition.test.cjs)
 - [previewBuildIdentity.test.cjs](previewBuildIdentity.test.cjs)
 - [proPresenterFollower.test.cjs](proPresenterFollower.test.cjs)

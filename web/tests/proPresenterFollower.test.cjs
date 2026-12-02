@@ -107,13 +107,13 @@ function fixture(t, fetcher) {
     return { ok: true, body }
   })
   const controller = new AbortController()
-  let currentRead
+  let currentRead, checkRead
   let panel, settings = { host: '192.168.1.2', port: 1025 }, settingsListener
   const reports = [], panels = [], snapshots = []
-  const ctx = { setCurrentSlideRead: read => { currentRead = read }, publishFollowSnapshot: value => snapshots.push(value), signal: controller.signal, settings: { read: () => settings, subscribe: fn => { settingsListener = fn; return () => { settingsListener = undefined } } }, reportStatus: (...args) => reports.push(args), log() { throw Error('No slide logging') }, setPanel: value => { panel = value; panels.push(value) } }
+  const ctx = { setCurrentSlideRead: read => { currentRead = read }, setPresentationCheck: read => { checkRead = read }, publishFollowSnapshot: value => snapshots.push(value), signal: controller.signal, settings: { read: () => settings, subscribe: fn => { settingsListener = fn; return () => { settingsListener = undefined } } }, reportStatus: (...args) => reports.push(args), log() { throw Error('No slide logging') }, setPanel: value => { panel = value; panels.push(value) } }
   const dispose = activate(ctx)
   t.after(dispose)
-  return { readCurrent: signal => currentRead(signal), requests, activeRequests, streams, reports, panels, snapshots, controller, dispose, get panel() { return panel }, value: label => panel.fields.find(f => f.label === label).value,
+  return { readCurrent: signal => currentRead(signal), readCheck: signal => checkRead(signal), requests, activeRequests, streams, reports, panels, snapshots, controller, dispose, get panel() { return panel }, value: label => panel.fields.find(f => f.label === label).value,
     hide(value) { doc.hidden = value; doc.dispatchEvent(new Event('visibilitychange')) },
     settings(value) { settings = value; settingsListener() }, send(index, value) { streams[index].enqueue(bytes(JSON.stringify(value))) } }
 }
@@ -434,4 +434,24 @@ test('Auto read fetches the active presentation structure once per identity, GET
   const second = f.readCurrent(new AbortController().signal); await flush()
   f.send(3, state('one', 'next')); await second
   assert.equal(f.activeRequests.length, 1)
+})
+
+test('manual presentation check is one GET, keeps enabled flags and title, and fails neutral', async t => {
+  const uuid = realPresentation.presentation_index.presentation_id.uuid
+  const body = { presentation: { id: { uuid, name: 'Song' }, groups: [{ name: 'Intro', color: {}, slides: [{ enabled: true, text: '', notes: 'private', label: 'x' }] },
+    { name: 'Verse 1', slides: [{ enabled: false, text: 'one' }, { text: 'two' }] }] } }
+  activeResponder = () => ({ ok: true, text: async () => JSON.stringify(body) })
+  t.after(() => { activeResponder = undefined })
+  const f = fixture(t); await flush()
+  assert.equal(f.activeRequests.length, 0)
+  assert.deepEqual(await f.readCheck(new AbortController().signal), { presentationUuid: uuid, title: 'Song', groups: [
+    { name: 'Intro', slides: [{ text: '', enabled: true }] }, { name: 'Verse 1', slides: [{ text: 'one', enabled: false }, { text: 'two', enabled: true }] }] })
+  assert.equal(f.activeRequests.length, 1)
+  assert.equal(f.activeRequests[0].options.method, 'GET')
+  activeResponder = () => ({ ok: true, text: async () => '{"presentation":{"groups":[{"name":3}]}}' })
+  assert.equal(await f.readCheck(new AbortController().signal), null)
+  activeResponder = () => ({ ok: false })
+  assert.equal(await f.readCheck(new AbortController().signal), null)
+  const stopped = new AbortController(); stopped.abort()
+  assert.equal(await f.readCheck(stopped.signal), null)
 })

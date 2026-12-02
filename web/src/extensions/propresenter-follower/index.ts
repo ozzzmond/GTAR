@@ -1,4 +1,4 @@
-import type { ExtensionContext, FollowObservation } from '../contract'
+import type { ExtensionContext, FollowObservation, PresentationCheckData } from '../contract'
 
 export const paths = ['/v1/status/slide', '/v1/presentation/slide_index'] as const
 export const activePath = '/v1/presentation/active' as const
@@ -101,6 +101,23 @@ export function presentationStructure(value: unknown, expectedUuid: string): Str
     groups.push({ name: group.name, slides })
   }
   return groups.length ? { presentationUuid: expectedUuid, groups } : null
+}
+// Manual setup check: keep names, slide text and enabled flags (never notes or labels); bounded like the host check.
+export function presentationCheckData(value: unknown): PresentationCheckData | null {
+  if (!record(value) || !record(value.presentation) || !record(value.presentation.id) || typeof value.presentation.id.uuid !== 'string' ||
+    !Array.isArray(value.presentation.groups) || value.presentation.groups.length > 200) return null
+  let slides = 0
+  const groups: { name: string; slides: { text: string; enabled: boolean }[] }[] = []
+  for (const group of value.presentation.groups) {
+    if (!record(group) || typeof group.name !== 'string' || !Array.isArray(group.slides)) return null
+    const items: { text: string; enabled: boolean }[] = []
+    for (const item of group.slides) {
+      if (!record(item) || typeof item.text !== 'string' || item.text.length > 4000 || ++slides > 1000) return null
+      items.push({ text: item.text, enabled: item.enabled !== false })
+    }
+    groups.push({ name: group.name, slides: items })
+  }
+  return { presentationUuid: value.presentation.id.uuid, title: typeof value.presentation.id.name === 'string' ? value.presentation.id.name : '', groups }
 }
 export class SlideDedupe {
   private last?: string
@@ -377,6 +394,25 @@ export function activate(ctx: ExtensionContext) {
       if (reader) { cancel(reader); readers.delete(reader) }
     }
   }
+  // One bounded GET when the user presses Check in the setup dialog; independent of the Auto Follow feeds.
+  async function readPresentationCheck(signal: AbortSignal): Promise<PresentationCheckData | null> {
+    if (signal.aborted || disposed) return null
+    const epoch = generation
+    const controller = new AbortController()
+    const abort = () => controller.abort()
+    signal.addEventListener('abort', abort, { once: true })
+    connections.add(controller)
+    const timeout = setTimeout(abort, 10000)
+    try {
+      const response = await request(buildUrl(String(ctx.settings.read().host), activePath), controller.signal)
+      if (!response.ok) return null
+      const text = await response.text()
+      if (text.length > 2 * 1024 * 1024 || !current(epoch) || signal.aborted || controller.signal.aborted) return null
+      return presentationCheckData(JSON.parse(text))
+    } catch { return null } // Fail neutral; never log received content.
+    finally { clearTimeout(timeout); connections.delete(controller); signal.removeEventListener('abort', abort) }
+  }
+  ctx.setPresentationCheck?.(readPresentationCheck)
   ctx.setCurrentSlideRead?.(readCurrentSlide)
   ctx.setFollowRefresh?.(restart)
   page.addEventListener('visibilitychange', restart)

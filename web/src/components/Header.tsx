@@ -34,6 +34,7 @@ import {
   isLightTheme,
 } from '../utils/backupSettings'
 import type { ActiveSongState, WebSetlist } from '../types/gtar'
+import type { FollowSetlist } from '../utils/setlistAutoFollow'
 import {
   GTAR_APP_VERSION,
   GTAR_PREVIEW_IDENTITY,
@@ -112,6 +113,8 @@ interface HeaderProps {
   activeView: 'songbook' | 'editor' | 'stage' | 'trash'
   onViewChange: (view: 'songbook' | 'editor' | 'stage' | 'trash') => void
   song: ActiveSongState
+  /** Active setlist projection for the ProPresenter setup check. */
+  followSetlist?: FollowSetlist | null
   allSongs?: ActiveSongState[]
   songsCount?: number
   deletedSongsCount?: number
@@ -161,6 +164,8 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({
   activeView,
   onViewChange,
+  song,
+  followSetlist,
   allSongs = [],
   deletedSongsCount = 0,
   restoredSearch,
@@ -985,7 +990,7 @@ export const Header: React.FC<HeaderProps> = ({
         <TvPresentationModal isOpen onClose={closeAdvancedToolsDialog} />
       )}
       {advancedToolsDialog !== null && advancedToolsDialog !== 'online-sources' && advancedToolsDialog !== 'midi' && advancedToolsDialog !== 'tv-sync' && (
-        <ExtensionSettingsDialog host={extensionHost} id={advancedToolsDialog} onClose={closeAdvancedToolsDialog} returnFocusRef={advancedToolsButtonRef} />
+        <ExtensionSettingsDialog host={extensionHost} id={advancedToolsDialog} onClose={closeAdvancedToolsDialog} returnFocusRef={advancedToolsButtonRef} checkSetlist={followSetlist ?? null} checkSongId={song.id} />
       )}
 
       {/* Backup & Restore Modal */}

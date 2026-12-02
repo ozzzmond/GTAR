@@ -7,6 +7,8 @@ import { BAND_SYNC_QR_CLASSES, BAND_SYNC_QR_COPY } from '../../components/qrScan
 import { flatRow, launcherButton, launcherIcon, launcherRow, launcherSwitch } from '../../components/advancedToolsRow'
 import { BandSyncHelp } from '../../components/menuHelp'
 import type { ExtensionHost } from './ExtensionHost'
+import { PresentationCheckPanel } from './PresentationCheckPanel'
+import type { FollowSetlist } from '../../utils/setlistAutoFollow'
 
 const labels = {
   absent: 'Not installed',
@@ -144,10 +146,13 @@ interface ExtensionSettingsDialogProps {
   id: string
   onClose: () => void
   returnFocusRef?: React.RefObject<HTMLElement | null>
+  /** Active setlist and open song, for the ProPresenter setup check. */
+  checkSetlist?: FollowSetlist | null
+  checkSongId?: string | number
 }
 
 /** Extension settings (e.g. ProPresenter) as an application-level dialog; mounted only while open. */
-export function ExtensionSettingsDialog({ host, id, onClose, returnFocusRef }: ExtensionSettingsDialogProps) {
+export function ExtensionSettingsDialog({ host, id, onClose, returnFocusRef, checkSetlist = null, checkSongId }: ExtensionSettingsDialogProps) {
   const manifest = host.entries.find(e => e.manifest.id === id)!.manifest
   const snapshot = useExtensionSnapshot(host, id)
   const [error, setError] = React.useState('')
@@ -296,6 +301,10 @@ export function ExtensionSettingsDialog({ host, id, onClose, returnFocusRef }: E
       )}
     </form>
       </AppModalSection>}
+
+      {id === 'propresenter-follower' && (
+        <PresentationCheckPanel host={host} setlist={checkSetlist} currentSongId={checkSongId} connected={snapshot.state === 'active'} />
+      )}
 
       {snapshot.panel && (
         <AppModalSection title="Status">
