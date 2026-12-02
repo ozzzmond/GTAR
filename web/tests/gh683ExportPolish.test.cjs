@@ -80,22 +80,32 @@ test('Scope 1: resolveDebugLogEnvironmentLabel maps all four identities', () => 
   assert.equal(resolveDebugLogEnvironmentLabel({ isDev: false, isGtar1Demo: true, isGtar1Release: true }), 'Demo')
 })
 
-test('Scope 2: universal export filenames use MM-DD-YYYY-HHMM with zero-padding and midnight', () => {
+test('Scope 2: backup and songs ZIP filenames use MM-DD-YYYY-HHMM with zero-padding and midnight', () => {
   const morning = new Date(2026, 0, 5, 9, 5, 0) // Jan 5, 2026 09:05
   assert.equal(formatExportTimestamp(morning), '01-05-2026-0905')
   assert.equal(backupExportFileName(morning), '01-05-2026-0905-backup.json')
-  assert.equal(setlistExportFileName(morning), '01-05-2026-0905-setlist.json')
   assert.equal(songsZipExportFileName(morning), '01-05-2026-0905-songs.zip')
   assert.equal(backupFileName(morning), '01-05-2026-0905-backup.json')
 
   const midnight = new Date(2026, 11, 2, 0, 0, 0) // Dec 2, 2026 00:00
   assert.equal(formatExportTimestamp(midnight), '12-02-2026-0000')
   assert.equal(backupExportFileName(midnight), '12-02-2026-0000-backup.json')
-  assert.equal(setlistExportFileName(midnight), '12-02-2026-0000-setlist.json')
   assert.equal(songsZipExportFileName(midnight), '12-02-2026-0000-songs.zip')
 
   const late = new Date(2026, 11, 31, 23, 59, 0) // Dec 31, 2026 23:59
   assert.equal(formatExportTimestamp(late), '12-31-2026-2359')
+})
+
+test('Scope 2 (follow-up): setlistExportFileName uses sanitized setlist name without timestamp', () => {
+  assert.equal(setlistExportFileName('12-06-2026'), '12-06-2026-setlist.json')
+  assert.equal(setlistExportFileName('Sunday Worship'), 'Sunday Worship-setlist.json')
+  assert.equal(setlistExportFileName('Christmas Service'), 'Christmas Service-setlist.json')
+  assert.equal(setlistExportFileName('Café Worship — 讚美之泉'), 'Café Worship — 讚美之泉-setlist.json')
+  assert.equal(setlistExportFileName('../../etc/passwd'), 'etc passwd-setlist.json')
+  assert.equal(setlistExportFileName('A/B\\C:D*E?F"G<H>I|J'), 'A B C D E F G H I J-setlist.json')
+  assert.equal(setlistExportFileName(''), 'export-setlist.json')
+  assert.equal(setlistExportFileName('...'), 'export-setlist.json')
+  assert.equal(setlistExportFileName('   ///   '), 'export-setlist.json')
 })
 
 test('Scope 2: backup and single-setlist JSON payloads remain import-compatible', () => {
