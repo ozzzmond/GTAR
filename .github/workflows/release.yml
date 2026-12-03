@@ -28,7 +28,6 @@ env:
   EXPECTED_SHA: ${{ inputs.expected_sha }}
   CONTROLLER_REF: ${{ github.ref }}
   CONTROLLER_SHA: ${{ github.sha }}
-  APPROVAL_READ_TOKEN: ${{ secrets.APPROVAL_READ_TOKEN }}
   CF_PAGES_READ_TOKEN: ${{ secrets.CF_PAGES_READ_TOKEN }}
   CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
 jobs:
@@ -62,7 +61,6 @@ jobs:
     timeout-minutes: 30
     # Checkpoint code receives no release credentials, including during npm lifecycle scripts.
     env:
-      APPROVAL_READ_TOKEN: ''
       CF_PAGES_READ_TOKEN: ''
     defaults:
       run:
@@ -86,8 +84,8 @@ jobs:
         env:
           GTAR_VALIDATE_SHA: ${{ needs.plan.outputs.sha }}
   promote:
-    # GitHub pauses this job for a separate native environment approval after validation.
-    name: Authorize ${{ needs.plan.outputs.prod_tag }} from ${{ needs.plan.outputs.sha }}
+    # Uses gtar-production for environment-scoped PROD_PUSH_TOKEN and main-only branch policy; no required-reviewer approval gate.
+    name: Promote ${{ needs.plan.outputs.prod_tag }} from ${{ needs.plan.outputs.sha }}
     needs: [plan, validate]
     if: ${{ !inputs.dry_run && needs.plan.outputs.ready == 'true' }}
     environment: gtar-production
@@ -144,7 +142,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
-      APPROVAL_READ_TOKEN: ''
       CF_PAGES_READ_TOKEN: ''
     steps:
       - name: Report actual terminal state

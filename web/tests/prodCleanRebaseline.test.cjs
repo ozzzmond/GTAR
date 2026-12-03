@@ -43,17 +43,20 @@ test('validation checks canonical exact source before PROD tag exists and emits 
   assert.equal(f.git('show-ref'), refs)
   for (const sha of ['', f.sha.slice(0, 7), 'a'.repeat(40)]) assert.throws(() => resolveReleaseIdentity(f.repo, { GTAR_VALIDATE_SHA: sha }, f.adapter), /full commit SHA/)
 })
-test('provider mirror transport works but local, absent and moved remote release tags fail closed', t => {
+test('provider mirror transport works for untagged RC and tagged PROD while local, absent DEV and moved remote release tags fail closed', t => {
   const f = fixture(t), env = { CF_PAGES_BRANCH: 'main', CF_PAGES_COMMIT_SHA: f.sha }
   f.git('remote', 'add', 'origin', 'https://provider.invalid/checkout-mirror')
-  assert.throws(() => resolveReleaseIdentity(f.repo, env, f.adapter), /release tag missing/)
+  assert.deepEqual(resolveReleaseIdentity(f.repo, env, f.adapter), { version: f.prod.slice(1), sourceTag: f.tag, sha: f.sha })
   f.publish()
   assert.deepEqual(resolveReleaseIdentity(f.repo, env, f.adapter), { version: f.prod.slice(1), sourceTag: f.tag, sha: f.sha })
   const refs = f.git('show-ref')
-  for (const change of [{ remoteProd: false }, { remoteDev: false }, { drift: true }, { unavailable: true }]) {
+  for (const change of [{ remoteDev: false }, { drift: true }, { unavailable: true }]) {
     f.alter(change); assert.throws(() => resolveReleaseIdentity(f.repo, env, f.adapter))
     f.alter({ remoteProd: true, remoteDev: true, drift: false, unavailable: false })
   }
+  f.alter({ remoteProd: false })
+  assert.throws(() => resolveReleaseIdentity(f.repo, env, f.adapter), /Local-only PROD tag/)
+  f.alter({ remoteProd: true })
   assert.equal(f.git('show-ref'), refs)
   assert.equal(f.git('remote', 'get-url', 'origin'), 'https://provider.invalid/checkout-mirror')
   assert.ok(f.calls.every(args => !args.includes('--force')))

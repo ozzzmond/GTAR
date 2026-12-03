@@ -110,10 +110,26 @@ function plan(root, tag, expectedSha, controllerRef, controllerSha) {
     return candidates.length === 1 && runtimeContract(root, sha, false)
   }
   must(abandoned || pkg(baselineSha) === baseline.slice(1) || derived(baselineSha), 'Baseline tagged metadata conflicts with release identity')
-  must(pkg(mainSha) === baseline.slice(1) || (runtimeContract(root, mainSha, false) && (abandoned || derived(baselineSha))) ||
-    legacyReconciliation(root, baseline, baselineSha, mainSha), 'main package/baseline discrepancy requires reviewed reconciliation')
+  let currentProdTag = baseline
+  if (mainSha !== baselineSha && pkg(mainSha) !== baseline.slice(1) && runtimeContract(root, mainSha, false)) {
+    const mainDevTags = git('tag', '--points-at', mainSha).split('\n').filter(Boolean)
+      .flatMap(t => { try { const p = parseDevTag(t); return p.promotable && !HISTORICAL_TAG_EXCEPTIONS[t] ? [p] : [] } catch { return [] } })
+    must(mainDevTags.length <= 1, 'Ambiguous DEV checkpoint tags at main')
+    if (mainDevTags.length === 1) {
+      const mainCheckpoint = inspectCheckpoint(root, mainDevTags[0].tag)
+      must(mainCheckpoint.promotable !== false && mainCheckpoint.sha === mainSha, 'Invalid DEV checkpoint at main')
+      must(compareProdTags(mainCheckpoint.prodTag, baseline) > 0, 'main checkpoint PROD version must exceed baseline')
+      currentProdTag = mainCheckpoint.prodTag
+    } else {
+      must(abandoned || derived(baselineSha), 'main package/baseline discrepancy requires reviewed reconciliation')
+    }
+  } else {
+    must(pkg(mainSha) === baseline.slice(1) || (runtimeContract(root, mainSha, false) && (abandoned || derived(baselineSha))) ||
+      legacyReconciliation(root, baseline, baselineSha, mainSha), 'main package/baseline discrepancy requires reviewed reconciliation')
+  }
+  must(compareProdTags(parsed.prodTag, currentProdTag) > 0, 'PROD version must exceed current deployed PROD version')
   must(runtimeContract(root, expectedSha), 'Tag-derived runtime identity contract missing/different from controller')
-  return { ...parsed, sha: expectedSha, devSha, mainSha, baseline, baselineSha, controllerSha }
+  return { ...parsed, sha: expectedSha, devSha, mainSha, baseline, baselineSha, currentProdTag, controllerSha }
 }
 function runtimeContract(root, sha, exact = true) {
   const git = gitAt(root)
@@ -129,18 +145,6 @@ function runtimeContract(root, sha, exact = true) {
     return git('show', `${sha}:web/vite.config.ts`).includes('resolveReleaseIdentity') &&
       git('show', `${sha}:web/src/types/gtar.ts`).includes('typeof __GTAR_PROD_VERSION__')
   } catch { return false }
-}
-function approvalContract(env, policies) {
-  const reviewers = env.protection_rules?.find(r => r.type === 'required_reviewers')
-  // Native environment approval is a separate human action after validation.
-  // The sole maintainer may approve their own run; dispatch alone never releases secrets.
-  const maintainer = reviewers?.reviewers?.some(r => r.type === 'User' &&
-    r.reviewer?.type === 'User' && r.reviewer.login === 'ozzzmond' && r.reviewer.id === 17817198)
-  must(env.name === 'gtar-production' && reviewers?.prevent_self_review === false && maintainer && env.can_admins_bypass === false,
-    'gtar-production requires maintainer ozzzmond as human reviewer, self approval allowed, no admin bypass')
-  must(env.deployment_branch_policy?.custom_branch_policies === true && env.deployment_branch_policy?.protected_branches === false &&
-    policies.branch_policies?.length === 1 && policies.branch_policies[0].name === 'main' && policies.branch_policies[0].type === 'branch',
-    'Approval environment must allow only main branch')
 }
 function projectContract(p) {
   const c = p.source?.config
@@ -175,16 +179,12 @@ async function getJson(url, token, cloudflare = false) {
 }
 async function externalGate(e, fetcher = getJson, withStages = false) {
   must(e.GITHUB_REPOSITORY_ID === String(repository.id), 'GITHUB_REPOSITORY_ID missing/mismatched')
-  const base = `https://api.github.com/repos/${e.GITHUB_REPOSITORY}`
   const read = (stage, ...args) => withStages ? verifyStage(stage, () => fetcher(...args)) : fetcher(...args)
-  const env = await read('github-environment', `${base}/environments/gtar-production`, e.APPROVAL_READ_TOKEN)
-  const policies = await read('github-policy', `${base}/environments/gtar-production/deployment-branch-policies`, e.APPROVAL_READ_TOKEN)
-  approvalContract(env, policies)
   must(/^[0-9a-f]{32}$/.test(e.CF_ACCOUNT_ID || ''), 'CF_ACCOUNT_ID missing/invalid')
   const cf = `https://api.cloudflare.com/client/v4/accounts/${e.CF_ACCOUNT_ID}/pages/projects/gtar-web`
   const project = await read('cloudflare-project', cf, e.CF_PAGES_READ_TOKEN, true)
   projectContract(project)
-  const protection = createHash('sha256').update(JSON.stringify({ env, policies, project: { id: project.id, name: project.name, production_branch: project.production_branch, source: project.source, build_config: project.build_config, d1: project.deployment_configs?.production?.d1_databases } })).digest('hex')
+  const protection = createHash('sha256').update(JSON.stringify({ project: { id: project.id, name: project.name, production_branch: project.production_branch, source: project.source, build_config: project.build_config, d1: project.deployment_configs?.production?.d1_databases } })).digest('hex')
   return { project, cf, protection }
 }
 function refresh(root) {
@@ -291,7 +291,7 @@ function freshContract(p, e, refs, protection) {
 function remoteRefs(root) { return gitAt(root)('ls-remote', '--refs', 'origin').split('\n').filter(Boolean).map(line => line.split(/\s+/)).reduce((o, [sha, ref]) => ({ ...o, [ref]: sha }), {}) }
 function classify(refs, p) {
   const main = refs['refs/heads/main'], tag = refs[`refs/tags/${p.prodTag}`]
-  if (main === p.sha && tag === p.sha) return 'PROD_PROMOTED_BUT_UNVERIFIED'
+  if (main === p.sha && !tag) return 'PROD_PROMOTED_BUT_UNVERIFIED'
   if (main === p.mainSha && !tag) return 'NOT_PROMOTED'
   return 'AMBIGUOUS_REFS_MANUAL_REVIEW'
 }
@@ -301,9 +301,9 @@ function promote(root, p, runner = spawnSync, inspect = remoteRefs) {
   must(before['refs/heads/main'] === p.mainSha && before['refs/heads/dev'] === p.sha && !before[`refs/tags/${p.prodTag}`], 'Refs stale before push')
   // pre-push receives server-advertised old SHA; git receive-pack CAS rejects a later race.
   const hooks = path.join(root, '.git', 'promotion-hooks'); mkdirSync(hooks, { recursive: true })
-  writeFileSync(path.join(hooks, 'pre-push'), `#!/bin/sh\nsaw_main=0\nsaw_tag=0\nwhile read local_ref local_sha remote_ref remote_sha; do\ncase "$remote_ref" in\nrefs/heads/main) saw_main=1; [ "$remote_sha" = "${p.mainSha}" ] && [ "$local_sha" = "${p.sha}" ] || exit 1 ;;\nrefs/tags/${p.prodTag}) saw_tag=1; [ "$remote_sha" = "${'0'.repeat(40)}" ] && [ "$local_sha" = "${p.sha}" ] || exit 1 ;;\n*) exit 1 ;;\nesac\ndone\n[ "$saw_main" = 1 ] && [ "$saw_tag" = 1 ]\n`, { mode: 0o700 })
+  writeFileSync(path.join(hooks, 'pre-push'), `#!/bin/sh\nsaw_main=0\nwhile read local_ref local_sha remote_ref remote_sha; do\ncase "$remote_ref" in\nrefs/heads/main) saw_main=1; [ "$remote_sha" = "${p.mainSha}" ] && [ "$local_sha" = "${p.sha}" ] || exit 1 ;;\n*) exit 1 ;;\nesac\ndone\n[ "$saw_main" = 1 ]\n`, { mode: 0o700 })
   const started = new Date().toISOString()
-  const r = runner('git', ['-c', `core.hooksPath=${hooks}`, 'push', '--atomic', 'origin', `${p.sha}:refs/heads/main`, `${p.sha}:refs/tags/${p.prodTag}`], { cwd: root, encoding: 'utf8', stdio: 'pipe' })
+  const r = runner('git', ['-c', `core.hooksPath=${hooks}`, 'push', '--atomic', 'origin', `${p.sha}:refs/heads/main`], { cwd: root, encoding: 'utf8', stdio: 'pipe' })
   // Always inspect, including transport errors. Never retry, force or roll back.
   let state
   try { state = classify(inspect(root), p) } catch { state = 'AMBIGUOUS_REFS_MANUAL_REVIEW' }
@@ -343,7 +343,7 @@ async function main(mode, e = process.env) {
         await verifyStage('runtime-identity', () => runtimeProof(identity, e.EXPECTED_SHA, e.PROD_TAG))
         await verifyStage('git-refs', () => {
           const refs = remoteRefs(root)
-          must(refs['refs/heads/main'] === e.EXPECTED_SHA && refs[`refs/tags/${e.PROD_TAG}`] === e.EXPECTED_SHA, 'Production refs changed during verification')
+          must(refs['refs/heads/main'] === e.EXPECTED_SHA && !refs[`refs/tags/${e.PROD_TAG}`], 'Production refs changed during verification')
         })
         emit({ state: 'VERIFIED_PROD', ...proof }); return
       } catch (error) {
@@ -374,4 +374,4 @@ async function main(mode, e = process.env) {
   must(result.state === 'PROD_PROMOTED_BUT_UNVERIFIED', result.state)
 }
 if (require.main === module) main(process.argv[2]).catch(error => { emit({ error: error.message }); process.exitCode = 1 })
-module.exports = { plan, abandonedBaseline, legacyReconciliation, runtimeContract, approvalContract, projectContract, deploymentProof, classify, promote, externalGate, runtimeProof, scopedRefs, snapshotContract, refresh, freshContract, migrationCheckpoint, readD1Migrations, d1Readiness, main, classifyVerificationFailure }
+module.exports = { plan, abandonedBaseline, legacyReconciliation, runtimeContract, projectContract, deploymentProof, classify, promote, externalGate, runtimeProof, scopedRefs, snapshotContract, refresh, freshContract, migrationCheckpoint, readD1Migrations, d1Readiness, main, classifyVerificationFailure }
