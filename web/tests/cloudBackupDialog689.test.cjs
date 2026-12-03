@@ -131,11 +131,19 @@ test('#689 dialog: forgetting the code keeps cloud data and the switch; turning 
   assert.ok(code)
   const before = objects.size
   const { root } = await mount()
+  // Tabs: Backup first; the recovery code sits behind its own button there.
+  assert.deepEqual([...document.querySelectorAll('[role="tab"]')].map(t => [t.textContent.trim(), t.getAttribute('aria-selected')]),
+    [['Backup', 'true'], ['Share', 'false'], ['Received', 'false']])
+  assert.equal(byTestId('cloud-backup-forget'), null, 'code controls stay folded until asked for')
+  await act(async () => byTestId('cloud-backup-code-settings').click())
   await act(async () => byTestId('cloud-backup-forget').click())
   await act(async () => byTestId('cloud-backup-forget-confirm').click())
   await settle()
   assert.equal(settings.readRecoveryCode(), null)
   assert.equal(objects.size, before)
+  await act(async () => byTestId('cloud-tab-share').click())
+  assert.ok(byTestId('cloud-share-needs-code'), 'Share asks for a recovery code first')
+  await act(async () => byTestId('cloud-tab-backup').click())
   assert.equal(settings.isCloudBackupEnabled(), true)
   // Entering the same code again finds the same backups.
   await act(async () => {

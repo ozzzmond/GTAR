@@ -1,5 +1,5 @@
 import React, { Suspense, useEffect, useState } from 'react'
-import { CloudUpload, Copy, Eye, EyeOff, RotateCcw } from 'lucide-react'
+import { CloudUpload, Copy, Eye, EyeOff, Inbox, KeyRound, RotateCcw, Share2 } from 'lucide-react'
 import { AppModal, AppModalSection } from './AppModal'
 import { outlinedButton, primaryButton, secondaryButton, tone } from './backupCenterUi'
 import {
@@ -43,6 +43,12 @@ const message = (error: unknown) => {
 }
 
 type Feedback = { type: 'success' | 'error' | 'info'; text: string } | null
+type Tab = 'backup' | 'share' | 'received'
+const TABS: Array<{ id: Tab; label: string; Icon: typeof CloudUpload }> = [
+  { id: 'backup', label: 'Backup', Icon: CloudUpload },
+  { id: 'share', label: 'Share', Icon: Share2 },
+  { id: 'received', label: 'Received', Icon: Inbox },
+]
 
 interface CloudBackupDialogProps {
   onClose: () => void
@@ -70,6 +76,8 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
   const [busy, setBusy] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<Feedback>(null)
   const [listTick, setListTick] = useState(0)
+  const [tab, setTab] = useState<Tab>('backup')
+  const [showCodeSettings, setShowCodeSettings] = useState(false)
 
   // One status request when the dialog opens with the switch on; nothing while off.
   useEffect(() => {
@@ -165,15 +173,119 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
     setBackups(null)
     setConfirmForget(false)
     setShowCode(false)
+    setShowCodeSettings(false)
     setFeedback({ type: 'info', text: 'Recovery code removed from this device. Your cloud backups are kept; enter the code again to use them.' })
   }
 
   const statusText = !enabled ? 'Off' : status === 'checking' ? 'Checking…' : status === 'READY' ? 'Ready' : status === 'DISABLED' ? 'Not set up on this server' : 'Offline'
   const ready = enabled && status === 'READY'
-  const sharing = (
-    <Suspense fallback={<p className="text-xs text-app-muted">Loading sharing…</p>}>
-      <CloudSetlistSharing code={code} onClose={onClose} />
+  const sharing = (view: 'share' | 'received') => (
+    <Suspense fallback={<p className="text-xs text-app-muted">Loading…</p>}>
+      <CloudSetlistSharing view={view} code={code} onClose={onClose} />
     </Suspense>
+  )
+
+  const codeSetup = (
+    <AppModalSection title="Recovery code">
+      {newCode ? (
+        <div className="space-y-2">
+          <p className="text-xs text-app-heading">Write this code down or keep it in a password manager. It is the only way to open your cloud backups on another device. GTAR cannot recover it.</p>
+          <p data-testid="cloud-backup-new-code" className="font-mono text-sm font-bold text-app-heading break-all select-all p-2 rounded-xl border border-app-border bg-app-base">{newCode}</p>
+          <button type="button" className={secondaryButton} onClick={() => { void navigator.clipboard?.writeText(newCode).catch(() => {}) }}>
+            <Copy className="w-4 h-4" aria-hidden="true" /> Copy
+          </button>
+          <label className="flex items-center gap-2 text-xs text-app-heading min-h-11">
+            <input type="checkbox" checked={newCodeSaved} onChange={event => setNewCodeSaved(event.target.checked)} />
+            I saved this recovery code somewhere safe
+          </label>
+          <button type="button" data-testid="cloud-backup-keep-code" disabled={!newCodeSaved} className={primaryButton} onClick={() => keepCode(newCode)}>Use this code</button>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <p className="text-xs text-app-muted">Create a recovery code, or enter the one from your other device.</p>
+          <button type="button" data-testid="cloud-backup-create-code" disabled={!!busy} className={primaryButton} onClick={() => { void handleCreateCode() }}>Create recovery code</button>
+          <input
+            type="text"
+            data-testid="cloud-backup-code-input"
+            aria-label="Recovery code"
+            placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            value={typedCode}
+            onChange={event => setTypedCode(event.target.value)}
+            className="w-full min-h-11 bg-app-base border border-app-border rounded-xl px-3 py-2 text-sm font-mono text-app-heading"
+          />
+          <button type="button" data-testid="cloud-backup-use-code" disabled={!!busy || !typedCode.trim()} className={outlinedButton} onClick={() => { void handleUseTypedCode() }}>Use this code</button>
+        </div>
+      )}
+    </AppModalSection>
+  )
+
+  const backupTab = code ? (
+    <>
+      <AppModalSection title="Back up">
+        <button type="button" data-testid="cloud-backup-now" disabled={!!busy} className={primaryButton} onClick={() => { void handleBackupNow() }}>
+          <CloudUpload className="w-4 h-4" aria-hidden="true" /> {busy === 'backup' ? 'Backing up…' : 'Back up now'}
+        </button>
+        <p className="text-xs text-app-muted">Encrypted on this device. The newest few backups are kept.</p>
+      </AppModalSection>
+
+      <AppModalSection title="Restore">
+        {backups === null ? (
+          <p className="text-xs text-app-muted">Loading backups…</p>
+        ) : backups.length === 0 ? (
+          <p data-testid="cloud-backup-empty" className="text-xs text-app-muted">No cloud backups for this recovery code yet.</p>
+        ) : (
+          <ul data-testid="cloud-backup-list" className="space-y-2">
+            {backups.map((entry, index) => (
+              <li key={entry.id} className="flex items-center justify-between gap-2 text-xs text-app-heading">
+                <span className="min-w-0">
+                  <span className="block font-semibold">{when(entry.createdAt)}{index === 0 ? ' (newest)' : ''}</span>
+                  <span className="block text-app-muted">{kb(entry.size)}</span>
+                </span>
+                <button type="button" data-testid="cloud-backup-restore" disabled={!!busy} className={secondaryButton} onClick={() => { void handleRestore(entry) }}>
+                  <RotateCcw className="w-4 h-4" aria-hidden="true" /> {busy === `restore:${entry.id}` ? 'Opening…' : 'Restore…'}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="text-xs text-app-muted">Restore shows a preview first. Nothing changes until you choose Merge or Replace.</p>
+      </AppModalSection>
+
+      <button
+        type="button"
+        data-testid="cloud-backup-code-settings"
+        aria-expanded={showCodeSettings}
+        className={outlinedButton}
+        onClick={() => { setShowCodeSettings(open => !open); setShowCode(false); setConfirmForget(false) }}
+      >
+        <KeyRound className="w-4 h-4" aria-hidden="true" /> Recovery code
+      </button>
+      {showCodeSettings && (
+        <div className="space-y-2">
+          <div className="flex items-center gap-2">
+            <p data-testid="cloud-backup-code" className="flex-1 min-w-0 font-mono text-xs text-app-heading break-all">{showCode ? code : '••••-••••-••••-••••-••••-••••-••••-••••'}</p>
+            <button type="button" aria-label={showCode ? 'Hide recovery code' : 'Show recovery code'} className={secondaryButton} onClick={() => setShowCode(value => !value)}>
+              {showCode ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
+            </button>
+          </div>
+          {confirmForget ? (
+            <button type="button" data-testid="cloud-backup-forget-confirm" className={outlinedButton} onClick={handleForget}>Confirm: remove the code from this device</button>
+          ) : (
+            <button type="button" data-testid="cloud-backup-forget" className={outlinedButton} onClick={() => setConfirmForget(true)}>Forget recovery code on this device</button>
+          )}
+        </div>
+      )}
+    </>
+  ) : codeSetup
+
+  const shareTab = code ? sharing('share') : (
+    <div className="space-y-2">
+      <p data-testid="cloud-share-needs-code" className="text-xs text-app-muted">Sharing uses your recovery code. Set one up in Backup first.</p>
+      <button type="button" className={outlinedButton} onClick={() => setTab('backup')}>Go to Backup</button>
+    </div>
   )
 
   return (
@@ -187,21 +299,44 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
       backdropTestId="cloud-backup-modal-backdrop"
       returnFocusRef={returnFocusRef}
     >
-      <AppModalSection title="Status">
-        <p role="status" aria-live="polite" data-testid="cloud-backup-status" className="text-sm text-app-heading">{statusText}</p>
+      <div className="space-y-2">
+        <p className="text-sm text-app-heading">
+          <span className="text-app-muted">Status: </span>
+          <span role="status" aria-live="polite" data-testid="cloud-backup-status">{statusText}</span>
+        </p>
         {!enabled && (
           <button type="button" data-testid="cloud-backup-turn-on" className={outlinedButton} onClick={() => setCloudBackupEnabled(true)}>Turn on</button>
         )}
         {enabled && status === 'UNAVAILABLE' && (
           <>
-            {statusDetail && <p data-testid="cloud-backup-status-detail" className="text-[11px] font-mono text-app-muted break-all">{statusDetail}</p>}
+            {statusDetail && <p data-testid="cloud-backup-status-detail" className="text-xs font-mono text-app-muted break-all">{statusDetail}</p>}
             <button type="button" data-testid="cloud-backup-check-again" className={outlinedButton} onClick={() => { setStatus('checking'); setStatusDetail(null); setStatusTick(tick => tick + 1) }}>Check again</button>
           </>
         )}
         {enabled && status === 'DISABLED' && (
-          <p className="text-xs text-app-muted">This GTAR server has no cloud storage yet. Your library stays on this device; use Backup &amp; Restore for a file.</p>
+          <p className="text-xs text-app-muted">This GTAR server has no cloud storage yet. Use Backup &amp; Restore for a file.</p>
         )}
-      </AppModalSection>
+      </div>
+
+      {ready && (
+        <div role="tablist" aria-label="Cloud Backup sections" className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-app-base border border-app-border">
+          {TABS.map(({ id, label, Icon }) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              id={`cloud-tab-${id}`}
+              aria-selected={tab === id}
+              aria-controls="cloud-tab-panel"
+              data-testid={`cloud-tab-${id}`}
+              onClick={() => { setTab(id); setFeedback(null) }}
+              className={`min-h-11 rounded-xl text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors ${tab === id ? 'bg-app-action text-app-on-action' : 'text-app-muted hover:text-app-heading'}`}
+            >
+              <Icon className="w-4 h-4 shrink-0" aria-hidden="true" /> {label}
+            </button>
+          ))}
+        </div>
+      )}
 
       {feedback && (
         <p role={feedback.type === 'error' ? 'alert' : 'status'} data-testid="cloud-backup-feedback" className={feedback.type === 'error' ? tone.error : feedback.type === 'success' ? tone.success : tone.info}>
@@ -209,93 +344,10 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
         </p>
       )}
 
-      {ready && !code && (
-        <AppModalSection title="Recovery code">
-          {newCode ? (
-            <div className="space-y-2">
-              <p className="text-xs text-app-heading">Write this code down or keep it in a password manager. It is the only way to open your cloud backups on another device. GTAR cannot recover it.</p>
-              <p data-testid="cloud-backup-new-code" className="font-mono text-sm font-bold text-app-heading break-all select-all p-2 rounded-lg border border-app-border bg-app-base">{newCode}</p>
-              <button type="button" className={secondaryButton} onClick={() => { void navigator.clipboard?.writeText(newCode).catch(() => {}) }}>
-                <Copy className="w-4 h-4" aria-hidden="true" /> Copy
-              </button>
-              <label className="flex items-center gap-2 text-xs text-app-heading min-h-11">
-                <input type="checkbox" checked={newCodeSaved} onChange={event => setNewCodeSaved(event.target.checked)} />
-                I saved this recovery code somewhere safe
-              </label>
-              <button type="button" data-testid="cloud-backup-keep-code" disabled={!newCodeSaved} className={primaryButton} onClick={() => keepCode(newCode)}>Use this code</button>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <p className="text-xs text-app-muted">Cloud Backup needs a recovery code. Create one, or enter the code you got on another device.</p>
-              <button type="button" data-testid="cloud-backup-create-code" disabled={!!busy} className={primaryButton} onClick={() => { void handleCreateCode() }}>Create recovery code</button>
-              <input
-                type="text"
-                data-testid="cloud-backup-code-input"
-                aria-label="Recovery code"
-                placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
-                autoComplete="off"
-                autoCapitalize="characters"
-                spellCheck={false}
-                value={typedCode}
-                onChange={event => setTypedCode(event.target.value)}
-                className="w-full min-h-11 bg-app-base border border-app-border rounded-xl px-3 py-1.5 text-sm font-mono text-app-heading"
-              />
-              <button type="button" data-testid="cloud-backup-use-code" disabled={!!busy || !typedCode.trim()} className={outlinedButton} onClick={() => { void handleUseTypedCode() }}>Use this code</button>
-            </div>
-          )}
-        </AppModalSection>
-      )}
-
-      {ready && !code && sharing}
-
-      {ready && code && (
-        <>
-          <AppModalSection title="Back up">
-            <button type="button" data-testid="cloud-backup-now" disabled={!!busy} className={primaryButton} onClick={() => { void handleBackupNow() }}>
-              <CloudUpload className="w-4 h-4" aria-hidden="true" /> {busy === 'backup' ? 'Backing up…' : 'Back up now'}
-            </button>
-            <p className="text-xs text-app-muted">Songs, setlists, folders, tags and settings, encrypted on this device before upload. The newest backup and a few older ones are kept.</p>
-          </AppModalSection>
-
-          <AppModalSection title="Restore">
-            {backups === null ? (
-              <p className="text-xs text-app-muted">Loading backups…</p>
-            ) : backups.length === 0 ? (
-              <p data-testid="cloud-backup-empty" className="text-xs text-app-muted">No cloud backups for this recovery code yet.</p>
-            ) : (
-              <ul data-testid="cloud-backup-list" className="space-y-2">
-                {backups.map((entry, index) => (
-                  <li key={entry.id} className="flex items-center justify-between gap-2 text-xs text-app-heading">
-                    <span className="min-w-0">
-                      <span className="block font-semibold">{when(entry.createdAt)}{index === 0 ? ' (newest)' : ''}</span>
-                      <span className="block text-app-muted">{kb(entry.size)}</span>
-                    </span>
-                    <button type="button" data-testid="cloud-backup-restore" disabled={!!busy} className={secondaryButton} onClick={() => { void handleRestore(entry) }}>
-                      <RotateCcw className="w-4 h-4" aria-hidden="true" /> {busy === `restore:${entry.id}` ? 'Opening…' : 'Restore…'}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="text-xs text-app-muted">Restore opens a preview in Backup &amp; Restore. Nothing changes until you choose Merge or Replace there.</p>
-          </AppModalSection>
-
-          {sharing}
-
-          <AppModalSection title="Recovery code">
-            <div className="flex items-center gap-2">
-              <p data-testid="cloud-backup-code" className="flex-1 min-w-0 font-mono text-xs text-app-heading break-all">{showCode ? code : '••••-••••-••••-••••-••••-••••-••••-••••'}</p>
-              <button type="button" aria-label={showCode ? 'Hide recovery code' : 'Show recovery code'} className={secondaryButton} onClick={() => setShowCode(value => !value)}>
-                {showCode ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
-              </button>
-            </div>
-            {confirmForget ? (
-              <button type="button" data-testid="cloud-backup-forget-confirm" className={outlinedButton} onClick={handleForget}>Confirm: remove the code from this device</button>
-            ) : (
-              <button type="button" data-testid="cloud-backup-forget" className={outlinedButton} onClick={() => setConfirmForget(true)}>Forget recovery code on this device</button>
-            )}
-          </AppModalSection>
-        </>
+      {ready && (
+        <div role="tabpanel" id="cloud-tab-panel" aria-labelledby={`cloud-tab-${tab}`} className="space-y-4">
+          {tab === 'backup' ? backupTab : tab === 'share' ? shareTab : sharing('received')}
+        </div>
       )}
     </AppModal>
   )
