@@ -84,10 +84,11 @@ jobs:
         env:
           GTAR_VALIDATE_SHA: ${{ needs.plan.outputs.sha }}
   promote:
-    # Runs immediately after plan and exact-SHA validation pass; no separate Phase A environment approval gate.
+    # Uses gtar-production for environment-scoped PROD_PUSH_TOKEN and main-only branch policy; no required-reviewer approval gate.
     name: Promote ${{ needs.plan.outputs.prod_tag }} from ${{ needs.plan.outputs.sha }}
     needs: [plan, validate]
     if: ${{ !inputs.dry_run && needs.plan.outputs.ready == 'true' }}
+    environment: gtar-production
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:

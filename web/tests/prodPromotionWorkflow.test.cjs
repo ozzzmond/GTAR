@@ -211,17 +211,20 @@ test('Phase A readiness needs no gtar-production environment or retired DEV rule
   assert.notEqual(fresh.protection, ready.protection)
   assert.throws(() => C.freshContract(p, validated, refs, fresh.protection), /Post-approval/)
 })
-test('workflow isolates tested source and protected mutation without Phase A environment gate; fresh recheck, one validation, terminal report', () => {
+test('workflow retains environment-scoped PROD_PUSH_TOKEN without APPROVAL_READ_TOKEN or approvalContract; fresh recheck, one validation, terminal report', () => {
   const promoteJob = yaml.split('  promote:\n')[1].split('  verify:\n')[0]
   assert.match(promoteJob, /needs: \[plan, validate\]/)
+  assert.match(promoteJob, /environment: gtar-production/)
   assert.match(promoteJob, /name: Promote \$\{\{ needs.plan.outputs.prod_tag \}\} from \$\{\{ needs.plan.outputs.sha \}\}/)
-  assert.doesNotMatch(yaml, /environment:\s*gtar-production/)
+  assert.equal(yaml.split('environment: gtar-production').length - 1, 1)
   assert.doesNotMatch(yaml, /APPROVAL_READ_TOKEN/)
   assert.equal(yaml.split('secrets.PROD_PUSH_TOKEN').length - 1, 1)
   assert.match(promoteJob, /secrets.PROD_PUSH_TOKEN/)
   assert.doesNotMatch(yaml, /review_pending_deployments|pending_deployments|environment:.*inputs/)
   const readme = readSource(path.join(root, 'RELEASE_WORKFLOW_README.md'))
-  assert.match(readme, /no\s+longer\s+uses `environment: gtar-production`/)
+  assert.match(readme, /environment: gtar-production/)
+  assert.match(readme, /Environment secret\*\* `PROD_PUSH_TOKEN`/)
+  assert.match(readme, /Required reviewers/)
   assert.match(readme, /phase-b-release/)
   assert.match(yaml, /ref: \$\{\{ github.sha \}\}/)
   assert.match(yaml, /ref: \$\{\{ needs.plan.outputs.sha \}\}/)

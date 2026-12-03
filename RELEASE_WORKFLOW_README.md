@@ -71,12 +71,14 @@ The checkpoint must contain the reviewed release identity helper/parser bytes an
 Vite/runtime integration. Next DEV is an advisory baseline string only, not a Git tag.
 
 Phase A (`release.yml`) uses owner-initiated `workflow_dispatch` (`dry_run: true`
-by default, `contents: read` workflow permissions) and runs `promote` immediately
-after `plan` and `validate` succeed, without a separate `gtar-production`
-environment approval pause or `APPROVAL_READ_TOKEN` check. Immediately inside
-`promote`, the controller still reruns and fingerprints all Cloudflare project,
-D1 readiness, and scoped Git ref gates (`PLANNED_PROTECTION`, `PLANNED_REFS`)
-before its one atomic non-force `main` fast-forward.
+by default, `contents: read` workflow permissions) and targets
+`environment: gtar-production` on `promote` so `PROD_PUSH_TOKEN` remains
+environment-scoped under the `main`-only deployment branch policy, without a
+separate required-reviewer pause or `APPROVAL_READ_TOKEN` / `approvalContract`
+check. Immediately inside `promote`, the controller still reruns and
+fingerprints all Cloudflare project, D1 readiness, and scoped Git ref gates
+(`PLANNED_PROTECTION`, `PLANNED_REFS`) before its one atomic non-force `main`
+fast-forward.
 
 Phase B (`web/scripts/gtar1-export.cjs`) is a separate owner-run step for
 `ozzzmond/GTAR1` Production and Demo. Stability approval (creating the stable
@@ -92,15 +94,17 @@ and Cloudflare deployments remain owner-operated in `ozzzmond/GTAR1`.
 External configuration adjustments for V3.0 (operator prerequisites; this PR
 does not change live settings):
 
-- **Repository secret** `PROD_PUSH_TOKEN`: dedicated GitHub credential restricted
-  to this repository with Contents write and workflow-file update permission as
-  required to push the tested checkpoint containing workflows. Move/provision
-  `PROD_PUSH_TOKEN` as a repository secret because Phase A `release.yml` no
-  longer uses `environment: gtar-production`. Configure main protections to permit
-  this authorized fast-forward; rejected pushes fail closed. Use a credential
-  whose push is received by the existing Pages Git integration.
-- `APPROVAL_READ_TOKEN` and the `gtar-production` GitHub environment are no
-  longer required by Phase A `release.yml`.
+- **Environment secret** `PROD_PUSH_TOKEN` (in `gtar-production`): dedicated
+  GitHub credential restricted to this repository with Contents write and
+  workflow-file update permission as required to push the tested checkpoint
+  containing workflows. Retain `gtar-production` with deployment branch policy
+  restricted to `main` only; owner disables **Required reviewers** on
+  `gtar-production` after compatible workflow rollout so Phase A requires no
+  separate reviewer approval. Do not place `PROD_PUSH_TOKEN` in repository
+  secrets. Configure main protections to permit this authorized fast-forward;
+  rejected pushes fail closed. Use a credential whose push is received by the
+  existing Pages Git integration.
+- `APPROVAL_READ_TOKEN` is no longer required by Phase A `release.yml`.
 - `CF_PAGES_READ_TOKEN`: Cloudflare token scoped to the account with **Cloudflare
   Pages Read** and **D1 Read** only. It performs authenticated GETs, never a
   deployment or mutation request.
