@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { Suspense, useEffect, useState } from 'react'
 import { CloudUpload, Copy, Eye, EyeOff, RotateCcw } from 'lucide-react'
 import { AppModal, AppModalSection } from './AppModal'
 import { outlinedButton, primaryButton, secondaryButton, tone } from './backupCenterUi'
@@ -11,6 +11,9 @@ import { buildVerifiedBackup, parseBackupJson } from '../utils/jsonBackup'
 import { GTAR_APP_VERSION, GTAR_DEV_VERSION, type ActiveSongState } from '../types/gtar'
 import { isDevEnv } from '../utils/env'
 import type { CloudBackupEntry, CloudStatus } from '../utils/cloudStorage/adapter'
+
+// #690 setlist sharing lives in this dialog, so it too loads only with the switch on.
+const CloudSetlistSharing = React.lazy(() => import('./CloudSetlistSharing'))
 
 /** Cloud code (adapter + encryption) loads only after the switch is on, never at app start. */
 const loadCloud = async () => {
@@ -167,6 +170,11 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
 
   const statusText = !enabled ? 'Off' : status === 'checking' ? 'Checking…' : status === 'READY' ? 'Ready' : status === 'DISABLED' ? 'Not set up on this server' : 'Offline'
   const ready = enabled && status === 'READY'
+  const sharing = (
+    <Suspense fallback={<p className="text-xs text-app-muted">Loading sharing…</p>}>
+      <CloudSetlistSharing code={code} onClose={onClose} />
+    </Suspense>
+  )
 
   return (
     <AppModal
@@ -238,6 +246,8 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
         </AppModalSection>
       )}
 
+      {ready && !code && sharing}
+
       {ready && code && (
         <>
           <AppModalSection title="Back up">
@@ -269,6 +279,8 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
             )}
             <p className="text-xs text-app-muted">Restore opens a preview in Backup &amp; Restore. Nothing changes until you choose Merge or Replace there.</p>
           </AppModalSection>
+
+          {sharing}
 
           <AppModalSection title="Recovery code">
             <div className="flex items-center gap-2">
