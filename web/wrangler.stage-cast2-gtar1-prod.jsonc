@@ -1,0 +1,27 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gtar1-stage-cast2-prod",
+  "main": "workers/stageCast2Worker.ts",
+  "compatibility_date": "2026-09-10",
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "CAST2_HUB",
+        "class_name": "StageCast2Hub"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["StageCast2Hub"]
+    }
+  ],
+  "vars": {
+    "CAST2_MODE": "reviewed-v1",
+    "CAST2_ORIGIN": "https://gtar1.pages.dev"
+  }
+}

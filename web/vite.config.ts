@@ -394,7 +394,9 @@ export default defineConfig(({ mode }) => {
     ? { GTAR_BUILD_MODE: mode }
     : { ...process.env, GTAR_BUILD_MODE: mode })
   const isProd = process.env.CF_PAGES_BRANCH === 'main' || Boolean(releaseIdentity)
-  const isStageCast2Dev = !isProd && (isDev || Boolean(devIdentity) || process.env.CF_PAGES_BRANCH === 'dev' || process.env.VITE_STAGE_CAST2 === 'true')
+  const isStageCast2Enabled = process.env.VITE_STAGE_CAST2 === 'false'
+    ? false
+    : (isProd || isDev || Boolean(devIdentity) || process.env.CF_PAGES_BRANCH === 'dev' || process.env.VITE_STAGE_CAST2 === 'true')
 
   // PWA manifest icon sets
   const devIcons = [
@@ -441,7 +443,7 @@ export default defineConfig(({ mode }) => {
   return {
     define: {
       'import.meta.env.VITE_APP_ENV': JSON.stringify(appEnv),
-      __GTAR_STAGE_CAST2_ENABLED__: JSON.stringify(isStageCast2Dev),
+      __GTAR_STAGE_CAST2_ENABLED__: JSON.stringify(isStageCast2Enabled),
       __GTAR_SETLIST_AUTO_FOLLOW_DEV__: JSON.stringify(true),
       __GTAR_PROD_VERSION__: JSON.stringify(releaseIdentity?.version ?? null),
       __GTAR_PREVIEW_IDENTITY__: JSON.stringify(previewIdentity),
@@ -573,7 +575,7 @@ export default defineConfig(({ mode }) => {
         ignored: ['**/.wrangler/**'],
       },
       proxy: {
-        ...(process.env.VITE_CAST2_LOCAL_REVIEW === 'true' || isStageCast2Dev ? {
+        ...(process.env.VITE_CAST2_LOCAL_REVIEW === 'true' || isStageCast2Enabled ? {
           '/cast2-api': {
             target: 'http://127.0.0.1:8789', ws: true,
             rewrite: (path: string) => path.replace(/^\/cast2-api/, ''),

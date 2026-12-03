@@ -33,7 +33,20 @@
           "database_id": "c2e87762-5fdb-4eb0-bd13-55877778aa87",
           "migrations_dir": "migrations"
         }
-      ]
+      ],
+      "durable_objects": {
+        "bindings": [
+          {
+            "name": "CAST2_HUB",
+            "class_name": "StageCast2Hub",
+            "script_name": "gtar-stage-cast2-prod"
+          }
+        ]
+      },
+      "vars": {
+        "CAST2_MODE": "reviewed-v1",
+        "CAST2_ORIGIN": "https://gtar-web.pages.dev"
+      }
     },
     "preview": {
       "services": [{ "binding": "BANDSYNC_WORKER", "service": "gtar-band-sync-dev" }],
