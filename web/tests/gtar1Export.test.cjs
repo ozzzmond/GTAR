@@ -64,7 +64,18 @@ test('wrangler config is rewritten for GTAR1 and never binds GTAR resources', ()
   assert.equal(json.vars.UG_PROXY_MODE, 'disabled')
   assert.equal(json.env.preview.vars.UG_PROXY_MODE, 'disabled')
   assert.equal(json.env.production.vars.UG_PROXY_MODE, 'enabled')
-  for (const bad of ['gtar-db-', 'gtar-stage-cast2', 'gtar-web', 'durable_objects', 'CAST2_ORIGIN']) assert.ok(!out.includes(bad), bad)
+  assert.equal(json.durable_objects, undefined)
+  assert.equal(json.env.preview.durable_objects, undefined)
+  assert.equal(json.vars.CAST2_MODE, undefined)
+  assert.equal(json.vars.CAST2_ORIGIN, undefined)
+  assert.equal(json.env.preview.vars.CAST2_MODE, undefined)
+  assert.equal(json.env.preview.vars.CAST2_ORIGIN, undefined)
+  assert.deepEqual(json.env.production.durable_objects, {
+    bindings: [{ name: 'CAST2_HUB', class_name: 'StageCast2Hub', script_name: 'gtar1-stage-cast2-prod' }],
+  })
+  assert.equal(json.env.production.vars.CAST2_MODE, 'reviewed-v1')
+  assert.equal(json.env.production.vars.CAST2_ORIGIN, 'https://gtar1.pages.dev')
+  for (const bad of ['gtar-db-', 'gtar-stage-cast2', 'gtar-web', 'gtar-band-sync']) assert.ok(!out.includes(bad), bad)
   assert.throws(() => E.patchWrangler(source, { prod: 'nope', dev: ids.dev }), /must be a UUID/)
   assert.throws(() => E.patchWrangler(source.replace('gtar-db-dev', 'other-db'), ids), /unexpected D1 database/)
   assert.throws(() => E.patchWrangler('{ // comment\n}', ids))
@@ -136,7 +147,7 @@ test('demo seed is wired through a build flag and fails closed on source drift',
   assert.ok(out.includes("VITE_GTAR1_DEMO === '1' ? GTAR1_DEMO_SONGS : []") && out.includes("from './gtar1DemoSeed'"))
   assert.throws(() => E.patchDefaultLibrary('nothing'), /needs review/)
   assert.throws(() => E.patchViteDemoFlag('nothing'), /needs review/)
-  const viteDemoPatched = E.patchViteDemoFlag("define: {\n      'import.meta.env.VITE_APP_ENV': JSON.stringify(appEnv),\n}")
+  const viteDemoPatched = E.patchViteDemoFlag("define: {\n      'import.meta.env.VITE_APP_ENV': JSON.stringify(appEnv),\n      __GTAR_STAGE_CAST2_ENABLED__: JSON.stringify(isStageCast2Enabled),\n}")
   assert.ok(viteDemoPatched.includes('VITE_GTAR1_DEMO'))
   assert.ok(viteDemoPatched.includes('VITE_ONLINE_PROVIDERS_DISABLED'))
   const mod = E.demoSeedModule()
@@ -168,8 +179,12 @@ test('Band Sync wiring is stripped from root and every environment and leaks fai
   assert.throws(() => E.patchWrangler(JSON.stringify({ vars: { LEFTOVER: 'gtar-band-sync-dev' } }), ids), /GTAR identifier gtar-band-sync/)
 })
 
-test('Band Sync deployment files cannot enter the snapshot file set', () => {
-  for (const file of ['web/wrangler.band-sync-dev.jsonc', 'web/wrangler.band-sync-prod.jsonc', 'web/wrangler.band-sync-gtar1-prod.jsonc', 'web/workers/bandSyncBackend.ts', 'web/workers/bandSyncWorker.ts']) {
+test('Band Sync and Stage Cast 2 worker deployment files cannot enter the snapshot file set', () => {
+  for (const file of [
+    'web/wrangler.band-sync-dev.jsonc', 'web/wrangler.band-sync-prod.jsonc', 'web/wrangler.band-sync-gtar1-prod.jsonc',
+    'web/workers/bandSyncBackend.ts', 'web/workers/bandSyncWorker.ts',
+    'web/wrangler.stage-cast2-dev.jsonc', 'web/wrangler.stage-cast2-prod.jsonc', 'web/wrangler.stage-cast2-gtar1-prod.jsonc',
+  ]) {
     assert.ok(E.isExcluded(file), file)
   }
 })

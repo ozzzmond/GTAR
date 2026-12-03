@@ -17,7 +17,7 @@ const DENY = [
   // Public docs are owned by GTAR1 itself (#419); the export never overwrites them.
   'README.md', 'LICENSE', 'LICENSE.md',
   'web/tests/', 'web/docs/', 'web/GOOGLE_SYNC.md', 'web/LEGACY_IMPORT_COMPATIBILITY.md',
-  'web/wrangler.stage-cast2-dev.jsonc',
+  'web/wrangler.stage-cast2-dev.jsonc', 'web/wrangler.stage-cast2-prod.jsonc', 'web/wrangler.stage-cast2-gtar1-prod.jsonc',
   'web/wrangler.band-sync-dev.jsonc', 'web/wrangler.band-sync-prod.jsonc', 'web/wrangler.band-sync-gtar1-prod.jsonc',
   'web/workers/bandSyncBackend.ts', 'web/workers/bandSyncWorker.ts',
   'web/BAND_SYNC_P1.md', // Internal deployment notes name GTAR's worker.
@@ -112,6 +112,7 @@ const DEMO_SEED_DIR = path.join(__dirname, 'gtar1-assets', 'demo-seed')
 const DEMO_SONGS_DECL = 'export const DEFAULT_SETLIST: ActiveSongState[] = []'
 const DEMO_SETLISTS_DECL = 'export const DEFAULT_SAMPLE_SETLISTS: WebSetlist[] = []'
 const VITE_DEFINE_ANCHOR = "'import.meta.env.VITE_APP_ENV': JSON.stringify(appEnv),"
+const VITE_CAST2_DEFINE = '__GTAR_STAGE_CAST2_ENABLED__: JSON.stringify(isStageCast2Enabled),'
 
 function once(file, source, needle) {
   const found = source.split(needle).length - 1
@@ -153,10 +154,16 @@ function patchDefaultLibrary(source) {
 
 function patchViteDemoFlag(source) {
   once('vite.config.ts', source, VITE_DEFINE_ANCHOR)
-  return source.replace(
-    VITE_DEFINE_ANCHOR,
-    `${VITE_DEFINE_ANCHOR}\n      'import.meta.env.VITE_GTAR1_DEMO': JSON.stringify(gtar1IsDemo ? '1' : ''),\n      'import.meta.env.VITE_GTAR1_RELEASE': JSON.stringify('1'),\n      'import.meta.env.VITE_ONLINE_PROVIDERS_DISABLED': JSON.stringify(gtar1OnlineProvidersDisabled ? '1' : ''),`
-  )
+  once('vite.config.ts', source, VITE_CAST2_DEFINE)
+  return source
+    .replace(
+      VITE_DEFINE_ANCHOR,
+      `${VITE_DEFINE_ANCHOR}\n      'import.meta.env.VITE_GTAR1_DEMO': JSON.stringify(gtar1IsDemo ? '1' : ''),\n      'import.meta.env.VITE_GTAR1_RELEASE': JSON.stringify('1'),\n      'import.meta.env.VITE_ONLINE_PROVIDERS_DISABLED': JSON.stringify(gtar1OnlineProvidersDisabled ? '1' : ''),`
+    )
+    .replace(
+      VITE_CAST2_DEFINE,
+      '__GTAR_STAGE_CAST2_ENABLED__: JSON.stringify(!gtar1IsDemo && !(process.env.CF_PAGES === \'1\' && process.env.CF_PAGES_BRANCH !== \'main\') && isStageCast2Enabled),'
+    )
 }
 
 function applyIcons(out, included) {
@@ -200,13 +207,28 @@ function patchWrangler(text, ids) {
         return { ...db, database_name: rename[0], database_id: ids[rename[1]] }
       })
     }
-    // Only GTAR1 Production binds Band Sync, to GTAR1's own same-account Worker. Demo (preview) and root stay unbound => 503 DISABLED.
-    if (envName === 'production') node.services = [{ binding: 'BANDSYNC_WORKER', service: 'gtar1-band-sync-prod' }]
-    else delete node.services
-    delete node.durable_objects
-    if (node.vars) delete node.vars.CAST2_ORIGIN
-    // GTAR1 Production (main) enables online song providers; Demo (preview) and unknown/root environments fail closed (#632).
-    node.vars = { ...node.vars, UG_PROXY_MODE: envName === 'production' ? 'enabled' : 'disabled' }
+    // Only GTAR1 Production binds Band Sync and Stage Cast 2, to GTAR1's own same-account Workers. Demo (preview) and root stay unbound => 503 DISABLED.
+    if (envName === 'production') {
+      node.services = [{ binding: 'BANDSYNC_WORKER', service: 'gtar1-band-sync-prod' }]
+      node.durable_objects = {
+        bindings: [{ name: 'CAST2_HUB', class_name: 'StageCast2Hub', script_name: 'gtar1-stage-cast2-prod' }],
+      }
+      node.vars = {
+        ...node.vars,
+        CAST2_MODE: 'reviewed-v1',
+        CAST2_ORIGIN: 'https://gtar1.pages.dev',
+        UG_PROXY_MODE: 'enabled',
+      }
+    } else {
+      delete node.services
+      delete node.durable_objects
+      if (node.vars) {
+        delete node.vars.CAST2_MODE
+        delete node.vars.CAST2_ORIGIN
+      }
+      // GTAR1 Production (main) enables online song providers; Demo (preview) and unknown/root environments fail closed (#632).
+      node.vars = { ...node.vars, UG_PROXY_MODE: 'disabled' }
+    }
   }
   json.name = 'gtar1'
   fix(json, 'root')

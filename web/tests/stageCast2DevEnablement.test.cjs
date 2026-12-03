@@ -154,14 +154,52 @@ async function compileGate(define = {}) {
   return compiled.exports
 }
 
-test('DEV enablement: Feature gate disables Stage Cast 2 in PROD and enables in DEV without localhost check', async () => {
-  // When __GTAR_STAGE_CAST2_ENABLED__ is false (PROD build)
-  const prodGate = await compileGate({ '__GTAR_STAGE_CAST2_ENABLED__': 'false' })
-  assert.equal(prodGate.stageCast2Enabled, false)
-  assert.equal(prodGate.cast2LocalEnabled, false)
+test('Feature gate respects __GTAR_STAGE_CAST2_ENABLED__ and forces disabled in GTAR1 Demo', async () => {
+  // When __GTAR_STAGE_CAST2_ENABLED__ is false (disabled / Demo build)
+  const disabledGate = await compileGate({ '__GTAR_STAGE_CAST2_ENABLED__': 'false', 'import.meta.env.VITE_GTAR1_DEMO': '""' })
+  assert.equal(disabledGate.stageCast2Enabled, false)
+  assert.equal(disabledGate.cast2LocalEnabled, false)
 
-  // When __GTAR_STAGE_CAST2_ENABLED__ is true (DEV build)
-  const devGate = await compileGate({ '__GTAR_STAGE_CAST2_ENABLED__': 'true' })
-  assert.equal(devGate.stageCast2Enabled, true)
-  assert.equal(devGate.cast2LocalEnabled, true)
+  // When __GTAR_STAGE_CAST2_ENABLED__ is true (DEV or PROD build)
+  const enabledGate = await compileGate({ '__GTAR_STAGE_CAST2_ENABLED__': 'true', 'import.meta.env.VITE_GTAR1_DEMO': '""' })
+  assert.equal(enabledGate.stageCast2Enabled, true)
+  assert.equal(enabledGate.cast2LocalEnabled, true)
+
+  // Runtime defense-in-depth: GTAR1 Demo forces disabled even if __GTAR_STAGE_CAST2_ENABLED__ were true
+  const demoGate = await compileGate({ '__GTAR_STAGE_CAST2_ENABLED__': 'true', 'import.meta.env.VITE_GTAR1_DEMO': '"1"' })
+  assert.equal(demoGate.stageCast2Enabled, false)
+  assert.equal(demoGate.cast2LocalEnabled, false)
+})
+
+test('GH694 production parity: wrangler configurations bind GTAR PROD and GTAR1 Production isolated workers', () => {
+  const pagesCfg = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../wrangler.jsonc'), 'utf8'))
+  const prodPages = pagesCfg.env.production
+  assert.deepEqual(prodPages.durable_objects.bindings, [
+    { name: 'CAST2_HUB', class_name: 'StageCast2Hub', script_name: 'gtar-stage-cast2-prod' },
+  ])
+  assert.equal(prodPages.vars.CAST2_MODE, 'reviewed-v1')
+  assert.equal(prodPages.vars.CAST2_ORIGIN, 'https://gtar-web.pages.dev')
+
+  // Root wrangler config stays unbound so unknown environments fail closed
+  assert.equal(pagesCfg.durable_objects, undefined)
+  assert.equal(pagesCfg.vars, undefined)
+
+  const prodWorker = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../wrangler.stage-cast2-prod.jsonc'), 'utf8'))
+  assert.equal(prodWorker.name, 'gtar-stage-cast2-prod')
+  assert.equal(prodWorker.main, 'workers/stageCast2Worker.ts')
+  assert.deepEqual(prodWorker.durable_objects.bindings, [{ name: 'CAST2_HUB', class_name: 'StageCast2Hub' }])
+  assert.deepEqual(prodWorker.migrations, [{ tag: 'v1', new_sqlite_classes: ['StageCast2Hub'] }])
+  assert.equal(prodWorker.d1_databases[0].database_name, 'gtar-db-prod')
+  assert.equal(prodWorker.d1_databases[0].database_id, prodPages.d1_databases[0].database_id)
+  assert.equal(prodWorker.vars.CAST2_MODE, 'reviewed-v1')
+  assert.equal(prodWorker.vars.CAST2_ORIGIN, 'https://gtar-web.pages.dev')
+
+  const gtar1Worker = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../wrangler.stage-cast2-gtar1-prod.jsonc'), 'utf8'))
+  assert.equal(gtar1Worker.name, 'gtar1-stage-cast2-prod')
+  assert.equal(gtar1Worker.main, 'workers/stageCast2Worker.ts')
+  assert.deepEqual(gtar1Worker.durable_objects.bindings, [{ name: 'CAST2_HUB', class_name: 'StageCast2Hub' }])
+  assert.deepEqual(gtar1Worker.migrations, [{ tag: 'v1', new_sqlite_classes: ['StageCast2Hub'] }])
+  assert.equal(gtar1Worker.d1_databases, undefined)
+  assert.equal(gtar1Worker.vars.CAST2_MODE, 'reviewed-v1')
+  assert.equal(gtar1Worker.vars.CAST2_ORIGIN, 'https://gtar1.pages.dev')
 })

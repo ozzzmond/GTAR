@@ -59,22 +59,27 @@ async function resolveViteDefines(envVars, mode) {
   }
 }
 
-test('GH672 feature gates: Auto Follow enabled in DEV, Preview, and PROD; Stage Cast 2.0 stays disabled in PROD', async () => {
+test('GH672/GH694 feature gates: Auto Follow and Stage Cast 2.0 enabled in DEV, Preview, and PROD', async () => {
   const devDefines = await resolveViteDefines({ CF_PAGES: '1', CF_PAGES_BRANCH: 'dev', VITE_APP_ENV: 'debug' }, 'debug')
   assert.equal(devDefines.__GTAR_SETLIST_AUTO_FOLLOW_DEV__, 'true')
   assert.equal(devDefines.__GTAR_STAGE_CAST2_ENABLED__, 'true')
 
   const previewDefines = await resolveViteDefines({ CF_PAGES: '1', CF_PAGES_BRANCH: 'feat/test', CF_PAGES_COMMIT_SHA: 'a'.repeat(40) }, 'production')
   assert.equal(previewDefines.__GTAR_SETLIST_AUTO_FOLLOW_DEV__, 'true')
+  assert.equal(previewDefines.__GTAR_STAGE_CAST2_ENABLED__, 'true')
 
   const prodDefines = await resolveViteDefines({}, 'production')
   assert.equal(prodDefines.__GTAR_SETLIST_AUTO_FOLLOW_DEV__, 'true')
+  assert.equal(prodDefines.__GTAR_STAGE_CAST2_ENABLED__, 'true')
+
+  const disabledDefines = await resolveViteDefines({ VITE_STAGE_CAST2: 'false' }, 'production')
+  assert.equal(disabledDefines.__GTAR_STAGE_CAST2_ENABLED__, 'false')
 
   const viteSource = fs.readFileSync(path.resolve(__dirname, '../vite.config.ts'), 'utf8')
   assert.ok(viteSource.includes('__GTAR_SETLIST_AUTO_FOLLOW_DEV__: JSON.stringify(true)'))
   assert.ok(viteSource.includes('const isProd = process.env.CF_PAGES_BRANCH === \'main\' || Boolean(releaseIdentity)'))
-  assert.ok(viteSource.includes('const isStageCast2Dev = !isProd &&'))
-  assert.ok(viteSource.includes('__GTAR_STAGE_CAST2_ENABLED__: JSON.stringify(isStageCast2Dev)'))
+  assert.ok(viteSource.includes('const isStageCast2Enabled ='))
+  assert.ok(viteSource.includes('__GTAR_STAGE_CAST2_ENABLED__: JSON.stringify(isStageCast2Enabled)'))
 
   globalThis.__GTAR_SETLIST_AUTO_FOLLOW_DEV__ = true
   try {
@@ -87,13 +92,13 @@ test('GH672 feature gates: Auto Follow enabled in DEV, Preview, and PROD; Stage 
   }
 })
 
-test('GH672 GTAR1 export parity: patched GTAR1 vite.config.ts preserves Auto Follow in PROD and keeps Stage Cast 2.0 disabled', () => {
+test('GH672/GH694 GTAR1 export parity: patched GTAR1 vite.config.ts enables Stage Cast 2.0 in Production and disables in Demo', () => {
   const viteSource = fs.readFileSync(path.resolve(__dirname, '../vite.config.ts'), 'utf8')
   const patched = Gtar1Export.patchViteDemoFlag(
     Gtar1Export.patchBranding('web/vite.config.ts', Gtar1Export.patchViteConfig(viteSource))
   )
   assert.ok(patched.includes('__GTAR_SETLIST_AUTO_FOLLOW_DEV__: JSON.stringify(true)'))
-  assert.ok(patched.includes('__GTAR_STAGE_CAST2_ENABLED__: JSON.stringify(isStageCast2Dev)'))
+  assert.ok(patched.includes('!gtar1IsDemo'))
   assert.ok(patched.includes('const isProd = process.env.CF_PAGES_BRANCH === \'main\' || Boolean(releaseIdentity)'))
 })
 
