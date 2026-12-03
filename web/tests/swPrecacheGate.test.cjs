@@ -116,7 +116,7 @@ test('SW precache gate: the CLI exits non-zero on the #562 worker and zero on a 
 
 test('Service worker: Cloudflare /cdn-cgi/ navigations are not answered with cached index.html', () => {
   const viteConfig = readSource(path.join(webRoot, 'vite.config.ts'))
-  assert.ok(viteConfig.includes('navigateFallbackDenylist: [/^\\/api\\//, /^\\/cdn-cgi\\//]'), 'navigateFallbackDenylist must exclude /api/ and /cdn-cgi/')
+  assert.ok(viteConfig.includes('navigateFallbackDenylist: [/^\\/api\\//, /^\\/cdn-cgi\\//, /^\\/cloudbackup-api\\//]'), 'navigateFallbackDenylist must exclude /api/, /cdn-cgi/ and /cloudbackup-api/ (#689)')
 })
 
 test('SW precache gate: minimatch stays on the patched 11.x line and workbox-build globs with a compatible glob', () => {
