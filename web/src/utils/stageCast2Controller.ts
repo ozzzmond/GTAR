@@ -69,7 +69,7 @@ export class StageCast2ControllerManager {
           const response = await fetch('/cast2-api' + path, {
             method: 'POST',
             cache: 'no-store',
-            credentials: 'omit',
+            credentials: 'same-origin',
             redirect: 'error',
             referrerPolicy: 'no-referrer',
             signal: AbortSignal.timeout(8000),

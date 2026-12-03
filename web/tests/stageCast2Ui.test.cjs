@@ -49,6 +49,8 @@ test('P2 UI: labelled mobile/tablet/TV controls, QR, clean projection, possessio
     assert.match(document.body.textContent, /000123/)
     assert.match(document.body.textContent, /Pairing expires in/)
     assert.equal(calls[0].options.headers.Authorization, undefined)
+    assert.equal(calls[0].options.credentials, 'same-origin')
+    assert.equal(calls[0].options.redirect, 'error')
     for (const width of [390, 768, 1920]) {
       dom.window.innerWidth = width; dom.window.dispatchEvent(new dom.window.Event('resize'))
       assert.ok([...document.querySelectorAll('input')].every(input => input.closest('label')))
@@ -96,10 +98,79 @@ test('P2 UI: labelled mobile/tablet/TV controls, QR, clean projection, possessio
     assert.equal(claim.options.headers.Authorization, 'Bearer gtar-session-only')
     assert.equal(JSON.stringify(calls).includes('OAUTH_NEVER_FORWARD'), false)
     assert.equal(JSON.stringify(calls).includes('ID_NEVER_FORWARD'), false)
-    assert.equal(claim.options.credentials, 'omit')
+    assert.equal(claim.options.credentials, 'same-origin')
     assert.equal(claim.options.redirect, 'error')
     assert.equal(claim.body.pin, '000123')
     assert.equal(document.querySelector('input[inputmode=numeric]'), null)
+  } finally {
+    await act(async () => root.unmount()); dom.window.close()
+    for (const k of keys) { if (prior[k]) Object.defineProperty(globalThis, k, prior[k]); else delete globalThis[k] }
+  }
+})
+
+test('GH694 Access compat: same-origin WebSocket URLs omit URL credentials and redirect errors fail closed', async () => {
+  const dom = new JSDOM('<div id="root"></div>', { url: 'https://dev.gtar-web.pages.dev/tv' })
+  const keys = ['window', 'document', 'history', 'navigator', 'fetch', 'IS_REACT_ACT_ENVIRONMENT', 'setInterval', 'clearInterval', 'WebSocket']
+  const prior = Object.fromEntries(keys.map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]))
+  const timers = new Map()
+  let nextTimer = 0
+  const calls = [], sockets = []
+  let failWithRedirect = false
+  const ref = 'a'.repeat(64), requestId = 'c'.repeat(64)
+  for (const [k, value] of Object.entries({ window: dom.window, document: dom.window.document, history: dom.window.history,
+    navigator: dom.window.navigator, IS_REACT_ACT_ENVIRONMENT: true,
+    setInterval: (fn, delay) => { const id = ++nextTimer; timers.set(id, { fn, delay }); return id },
+    clearInterval: id => timers.delete(id),
+    WebSocket: class {
+      readyState = 0; send() {} close() {}
+      constructor(url, protocols) {
+        sockets.push({ url: String(url), protocols })
+        queueMicrotask(() => { this.readyState = 1; this.onopen?.() })
+      }
+    },
+    fetch: async (url, options) => {
+      calls.push({ url, options })
+      if (failWithRedirect) throw new TypeError('Failed to fetch')
+      const data = url.endsWith('/create') ? { ref, pin: '000123', receiverCredential: 'b'.repeat(64), pairingExpiresAt: Date.now() + 120000, expiresAt: Date.now() + 600000 }
+        : url.endsWith('/status') ? { sessionId: ref, state: 'PAIRED', requestId, inboundSequence: 0 }
+          : url.endsWith('/ticket') ? { ticket: 'e'.repeat(64) } : { state: 'REVOKED' }
+      return Response.json(data)
+    },
+  })) Object.defineProperty(globalThis, k, { configurable: true, writable: true, value })
+  const root = createRoot(document.getElementById('root'))
+  try {
+    const bundled = await build({ stdin: { contents: `export { StageCast2Panel } from './src/components/StageCast2Panel';`,
+      resolveDir: path.resolve(__dirname, '..'), loader: 'ts' }, bundle: true, write: false, platform: 'node', format: 'cjs',
+      packages: 'external', jsx: 'automatic', loader: { '.css': 'empty' }, define: { 'import.meta.env.DEV': 'true', 'import.meta.env.VITE_CAST2_LOCAL_REVIEW': '"true"' } })
+    const compiled = new Module(path.join(__dirname, 'cast2-gh694-memory.cjs'), module)
+    compiled.filename = path.join(__dirname, 'cast2-gh694-memory.cjs'); compiled.paths = module.paths
+    compiled._compile(bundled.outputFiles[0].text, compiled.filename)
+    const { StageCast2Panel } = compiled.exports
+
+    // 1. Fail-closed on redirect:'error' (unauthenticated Access 302)
+    failWithRedirect = true
+    await act(async () => root.render(React.createElement(React.StrictMode, null, React.createElement(StageCast2Panel, { receiver: true }))))
+    await act(async () => [...document.querySelectorAll('button')].find(b => /Create TV/.test(b.textContent)).click())
+    assert.equal(calls.length, 1)
+    assert.equal(calls[0].url, '/cast2-api/create')
+    assert.equal(calls[0].options.credentials, 'same-origin')
+    assert.equal(calls[0].options.redirect, 'error')
+    assert.equal(sockets.length, 0)
+    assert.equal(dom.window.sessionStorage.getItem('gtar_cast2_receiver_session'), null)
+    assert.match(document.body.textContent, /Failed to fetch/)
+
+    // 2. Authenticated same-origin flow establishes wss:// same-origin socket without URL credentials
+    failWithRedirect = false
+    await act(async () => [...document.querySelectorAll('button')].find(b => /Create TV/.test(b.textContent)).click())
+    await act(async () => { for (const t of timers.values()) if (t.delay === 5000) await t.fn() })
+    assert.equal(sockets.length, 1)
+    const wsUrl = new URL(sockets[0].url)
+    assert.equal(wsUrl.origin, 'wss://dev.gtar-web.pages.dev')
+    assert.equal(wsUrl.pathname, '/cast2-api/socket')
+    assert.equal(wsUrl.search, '')
+    assert.equal(wsUrl.username, '')
+    assert.equal(wsUrl.password, '')
+    assert.deepEqual(sockets[0].protocols, ['cast2', 'ticket.' + 'e'.repeat(64)])
   } finally {
     await act(async () => root.unmount()); dom.window.close()
     for (const k of keys) { if (prior[k]) Object.defineProperty(globalThis, k, prior[k]); else delete globalThis[k] }
