@@ -36,16 +36,18 @@ export function createGatewayAdapter(fetchImpl: FetchLike = (input, init) => fet
     async status(): Promise<CloudStatus> {
       let response: Response
       try {
-        response = await call('/status', { method: 'GET', headers: { Accept: 'application/json' } })
-      } catch {
-        return { state: 'UNAVAILABLE', reason: 'NETWORK' }
+        response = await fetchImpl(`${CLOUD_BACKUP_API}/status`, { cache: 'no-store', credentials: 'same-origin', method: 'GET', headers: { Accept: 'application/json' } })
+      } catch (error) {
+        // A sign-in redirect to another site (Cloudflare Access) also lands here as a TypeError.
+        return { state: 'UNAVAILABLE', reason: `NETWORK:${error instanceof Error ? error.name : 'unknown'}` }
       }
       let body: unknown = null
       try { body = await response.json() } catch { /* non-JSON answer is handled below */ }
       const error = body && typeof body === 'object' ? (body as { error?: unknown }).error : undefined
       if (response.status === 503 && error === 'DISABLED') return { state: 'DISABLED' }
       if (response.ok && body && typeof body === 'object' && (body as { ready?: unknown }).ready === true) return { state: 'READY' }
-      return { state: 'UNAVAILABLE', reason: `HTTP_${response.status}` }
+      const type = (response.headers.get('Content-Type') ?? 'none').split(';')[0]
+      return { state: 'UNAVAILABLE', reason: `HTTP_${response.status}${response.redirected ? ':REDIRECTED' : ''}:${type}` }
     },
     async upload(vaultId, data) {
       const response = await call('/backups', {

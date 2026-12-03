@@ -61,8 +61,8 @@ test('#689 gateway adapter maps status answers and never retries', async () => {
   const adapter = r => createGatewayAdapter(async (url, init) => { calls.push({ url, init }); return r() })
   assert.deepEqual(await adapter(() => Response.json({ error: 'DISABLED' }, { status: 503 })).status(), { state: 'DISABLED' })
   assert.deepEqual(await adapter(() => Response.json({ ready: true })).status(), { state: 'READY' })
-  assert.deepEqual(await adapter(() => new Response('oops', { status: 500 })).status(), { state: 'UNAVAILABLE', reason: 'HTTP_500' })
-  assert.deepEqual(await adapter(() => { throw new TypeError('offline') }).status(), { state: 'UNAVAILABLE', reason: 'NETWORK' })
+  assert.deepEqual(await adapter(() => new Response('oops', { status: 500 })).status(), { state: 'UNAVAILABLE', reason: 'HTTP_500:text/plain' })
+  assert.deepEqual(await adapter(() => { throw new TypeError('offline') }).status(), { state: 'UNAVAILABLE', reason: 'NETWORK:TypeError' })
   assert.equal(calls.length, 4)
   assert.ok(calls.every(c => c.url === '/cloudbackup-api/status' && c.init.method === 'GET'))
   // Cloudflare Access on DEV/previews answers a cookieless request with a login redirect (seen as Offline in QA).

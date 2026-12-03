@@ -54,6 +54,9 @@ interface CloudBackupDialogProps {
 const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFocusRef }) => {
   const enabled = useCloudBackupEnabled()
   const [status, setStatus] = useState<CloudStatus['state'] | 'checking'>('checking')
+  // Shown under "Offline" so a failed check can be diagnosed without DevTools.
+  const [statusDetail, setStatusDetail] = useState<string | null>(null)
+  const [statusTick, setStatusTick] = useState(0)
   const [code, setCode] = useState<string | null>(() => readRecoveryCode())
   const [newCode, setNewCode] = useState<string | null>(null)
   const [newCodeSaved, setNewCodeSaved] = useState(false)
@@ -71,10 +74,18 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
     let cancelled = false
     void loadCloud()
       .then(cloud => cloud.adapter.status())
-      .then(result => { if (!cancelled) setStatus(result.state) })
-      .catch(() => { if (!cancelled) setStatus('UNAVAILABLE') })
+      .then(result => {
+        if (cancelled) return
+        setStatus(result.state)
+        setStatusDetail(result.state === 'UNAVAILABLE' ? result.reason : null)
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        setStatus('UNAVAILABLE')
+        setStatusDetail(`LOAD:${error instanceof Error ? `${error.name}: ${error.message}` : String(error)}`.slice(0, 160))
+      })
     return () => { cancelled = true }
-  }, [enabled])
+  }, [enabled, statusTick])
 
   // The backup list is read when the service is ready and a code is set, and again after a backup.
   useEffect(() => {
@@ -172,6 +183,12 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
         <p role="status" aria-live="polite" data-testid="cloud-backup-status" className="text-sm text-app-heading">{statusText}</p>
         {!enabled && (
           <button type="button" data-testid="cloud-backup-turn-on" className={outlinedButton} onClick={() => setCloudBackupEnabled(true)}>Turn on</button>
+        )}
+        {enabled && status === 'UNAVAILABLE' && (
+          <>
+            {statusDetail && <p data-testid="cloud-backup-status-detail" className="text-[11px] font-mono text-app-muted break-all">{statusDetail}</p>}
+            <button type="button" data-testid="cloud-backup-check-again" className={outlinedButton} onClick={() => { setStatus('checking'); setStatusDetail(null); setStatusTick(tick => tick + 1) }}>Check again</button>
+          </>
         )}
         {enabled && status === 'DISABLED' && (
           <p className="text-xs text-app-muted">This GTAR server has no cloud storage yet. Your library stays on this device; use Backup &amp; Restore for a file.</p>
