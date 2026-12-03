@@ -7,6 +7,8 @@ const path = require('node:path')
 const { execFileSync } = require('node:child_process')
 
 const SOURCE_TAG = /^v1\.2\.(0|[1-9]\d*)$/
+const PHASE_B_OWNER = 'ozzzmond'
+const PHASE_B_AUTH_SCOPE = 'phase-b-release'
 // Paths (exact file, or directory prefix ending in "/") that must never reach the public repo.
 const DENY = [
   '.agents/', '.claude/', '.impeccable/', '.pafs/', '.github/', 'design/', 'docs/', 'tests/',
@@ -226,10 +228,40 @@ function annotation(map, sha) {
   return `GTAR1 ${map.gtar1Tag} = GTAR PROD ${map.sourceTag} @ ${sha}`
 }
 
-function plan(repo, sourceTag) {
+function parseReleaseAuthorization(raw) {
+  if (!raw) return null
+  if (typeof raw === 'object' && !Array.isArray(raw)) return raw
+  if (typeof raw !== 'string') throw new Error('Phase B release authorization malformed')
+  const trimmed = raw.trim()
+  if (!trimmed) return null
+  if (trimmed.startsWith('{')) {
+    try { return JSON.parse(trimmed) } catch { throw new Error('Phase B release authorization JSON malformed') }
+  }
+  const parts = trimmed.split(':')
+  if (parts.length !== 4) throw new Error('Phase B release authorization must be owner:phase-b-release:sourceTag:sha or JSON')
+  return { owner: parts[0], scope: parts[1], sourceTag: parts[2], sha: parts[3] }
+}
+
+function verifyReleaseAuthorization(raw, sourceTag, sha) {
+  if (!SOURCE_TAG.test(sourceTag || '')) throw new Error('source tag must be a canonical GTAR PROD tag v1.2.N')
+  if (!/^[0-9a-f]{40}$/.test(sha || '')) throw new Error('expected SHA must be a full lowercase 40-character SHA')
+  const auth = parseReleaseAuthorization(raw)
+  if (!auth) throw new Error(`Phase B release authorization required (owner=${PHASE_B_OWNER}, scope=${PHASE_B_AUTH_SCOPE}, sourceTag=${sourceTag}, sha=${sha})`)
+  if (auth.owner !== PHASE_B_OWNER) throw new Error(`Phase B release authorization owner mismatch: expected ${PHASE_B_OWNER}`)
+  if (auth.scope !== PHASE_B_AUTH_SCOPE) throw new Error(`Phase B release authorization must use scope ${PHASE_B_AUTH_SCOPE}, separate from stability approval`)
+  if (auth.sourceTag !== sourceTag) throw new Error(`Phase B release authorization sourceTag mismatch: expected ${sourceTag}`)
+  if (auth.sha !== sha) throw new Error(`Phase B release authorization SHA mismatch: expected ${sha}`)
+  return { owner: auth.owner, scope: auth.scope, sourceTag: auth.sourceTag, sha: auth.sha }
+}
+
+function plan(repo, sourceTag, expectedSha) {
   const map = mapSourceTag(sourceTag)
   const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim()
   const sha = git('rev-parse', 'HEAD')
+  if (expectedSha !== undefined) {
+    if (!/^[0-9a-f]{40}$/.test(expectedSha || '')) throw new Error('--expected-sha must be a full lowercase 40-character SHA')
+    if (sha !== expectedSha) throw new Error(`HEAD ${sha} does not match --expected-sha ${expectedSha}`)
+  }
   if (git('rev-parse', `refs/tags/${sourceTag}^{commit}`) !== sha) throw new Error(`HEAD must be exactly ${sourceTag}`)
   if (git('status', '--porcelain')) throw new Error('working tree must be clean')
   const all = git('ls-files', '-z').split('\0').filter(Boolean)
@@ -275,12 +307,20 @@ function main(argv) {
   const opts = {}
   for (let i = 0; i < argv.length; i += 2) opts[argv[i]] = argv[i + 1]
   const repo = path.resolve(opts['--repo'] || path.join(__dirname, '../..'))
-  const result = plan(repo, opts['--source-tag'])
-  if (opts['--out']) writeSnapshot(repo, path.resolve(opts['--out']), result, { prod: opts['--d1-prod-id'], dev: opts['--d1-dev-id'] })
+  const expectedSha = opts['--out'] ? (opts['--expected-sha'] || '') : opts['--expected-sha']
+  const result = plan(repo, opts['--source-tag'], expectedSha)
+  if (opts['--out']) {
+    const rawAuth = opts['--release-auth-file']
+      ? fs.readFileSync(path.resolve(opts['--release-auth-file']), 'utf8')
+      : (opts['--release-auth'] || process.env.GTAR_PHASE_B_RELEASE_AUTH)
+    verifyReleaseAuthorization(rawAuth, result.sourceTag, result.sha)
+    writeSnapshot(repo, path.resolve(opts['--out']), result, { prod: opts['--d1-prod-id'], dev: opts['--d1-dev-id'] })
+  }
   console.log(JSON.stringify({
     mode: opts['--out'] ? 'WROTE_SNAPSHOT' : 'DRY_RUN', gtar1Tag: result.gtar1Tag, sourceTag: result.sourceTag, sha: result.sha,
     included: result.included.length, excluded: result.excluded.length, annotation: result.annotation,
-    note: 'No tag, push or deploy performed. Create the GTAR1 tag manually with the annotation above after owner authorization.',
+    requiredPhaseBAuth: { owner: PHASE_B_OWNER, scope: PHASE_B_AUTH_SCOPE, sourceTag: result.sourceTag, sha: result.sha },
+    note: 'No tag, push or deploy performed. Create the GTAR1 tag manually with the annotation above after explicit Phase B owner authorization.',
   }, null, 2))
   if (!opts['--out']) console.log('EXCLUDED:\n' + result.excluded.join('\n'))
 }
@@ -289,4 +329,4 @@ if (require.main === module) {
   try { main(process.argv.slice(2)) } catch (e) { console.error('EXPORT FAILED: ' + e.message); process.exit(1) }
 }
 
-module.exports = { mapSourceTag, isExcluded, patchViteConfig, patchPackageVersion, patchWrangler, patchAboutModal, patchBranding, BRANDING, patchDefaultLibrary, patchViteDemoFlag, demoSeedModule, demoResetModule, patchMainDemoReset, DEMO_SEED_DIR, ICONS, ICON_DIR, scanForSecrets, annotation, plan, writeSnapshot, VITE_IMPORT }
+module.exports = { mapSourceTag, isExcluded, patchViteConfig, patchPackageVersion, patchWrangler, patchAboutModal, patchBranding, BRANDING, patchDefaultLibrary, patchViteDemoFlag, demoSeedModule, demoResetModule, patchMainDemoReset, DEMO_SEED_DIR, ICONS, ICON_DIR, scanForSecrets, annotation, plan, writeSnapshot, VITE_IMPORT, PHASE_B_OWNER, PHASE_B_AUTH_SCOPE, parseReleaseAuthorization, verifyReleaseAuthorization, main }

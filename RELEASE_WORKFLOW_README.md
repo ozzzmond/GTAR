@@ -34,17 +34,22 @@ Agent flow and handoff standard: [AGENTS.md](AGENTS.md#agent-handoff-standard)
 ## Executable Web/PWA production controller
 
 The dispatch-only `release.yml` retains the reviewed order: plan → exact-SHA Web
-validation → protected human approval → fresh full recheck → atomic non-force
+validation → fresh full recheck → atomic non-force
 `main` fast-forward (untagged PROD release candidate) → existing Cloudflare Pages
 Git build → production verification → terminal report. Dry run defaults to true,
-performs gates only, and claims no tests/build. Phase A does not create or
-require a PROD tag; after real-world QA, the owner manually creates the matching
-stable PROD tag on that exact tested SHA with no file edit, version bump, or
-additional commit. Phase B (`gtar1-export.cjs`) remains restricted to explicitly
-approved stable PROD tags. There is no stage, APK, Gradle, signing, GitHub
-Release, Wrangler deployment, API deployment, source rewrite, automatic rollback
-or DEV baseline mutation. The active repository is Web/PWA only. Android stays
-frozen in its separate repository.
+performs gates only, and claims no tests/build. Phase A requires owner-initiated
+manual `workflow_dispatch` with authenticated GitHub permissions, and no longer
+pauses for a separate `gtar-production` environment approval gate after
+validation. Phase A does not create or require a PROD tag; after real-world QA
+(stability approval), the owner manually creates the matching stable PROD tag on
+that exact tested SHA with no file edit, version bump, or additional commit.
+Phase B (`gtar1-export.cjs`) remains restricted to explicitly approved stable
+PROD tags and additionally requires separate explicit owner release authorization
+bound to both the stable PROD tag and exact SHA. There is no automatic
+deployment on DEV merge, stage, APK, Gradle, signing, GitHub Release, Wrangler
+deployment, API deployment, source rewrite, automatic rollback, or DEV baseline
+mutation. The active repository is Web/PWA only. Android stays frozen in its
+separate repository.
 
 `release_metadata.cjs` remains the sole DEV parser and committed metadata reader;
 its preview CLI/exports remain compatible. `prod_controller.cjs` is trusted code
@@ -52,7 +57,7 @@ from the exact dispatch SHA on reviewed `main`, never from the checkpoint. The
 validation job checks out only the selected SHA and receives no release secrets.
 All gate failures exit nonzero before production mutation.
 
-### Exact source and approval gates
+### Exact source, Phase A dispatch, and Phase B authorization gates
 
 Required inputs are the exact DEV tag and full lowercase SHA. Gates require a
 clean numeric tag, latest positive-iteration numeric DEV, exact dev tip,
@@ -65,52 +70,42 @@ exact pinned one-time reconciliation in [release history](docs/release-history.m
 The checkpoint must contain the reviewed release identity helper/parser bytes and
 Vite/runtime integration. Next DEV is an advisory baseline string only, not a Git tag.
 
-Configure GitHub **Settings → Environments → gtar-production** before execution:
-required human reviewer **ozzzmond** (GitHub User ID `17817198`), **Prevent
-self-review** unchecked (`false`), administrator bypass **disabled**
-(`can_admins_bypass=false`), and deployment branch policies allowing only branch
-**main** (no tag policy). Keep required reviewers enabled; an empty reviewer list,
-team-only/bot reviewer, missing maintainer, or enabled self-review prevention
-blocks. `plan` reads and verifies that existing environment before the job can
-reference it. Missing, inaccessible, incomplete or unprotected configuration
-blocks. The environment job enforces the actual approval; dispatch is not approval.
-Protection is checked again after approval and fingerprinted against the plan.
-Do not remove protection or rotate its policy during an approved run.
+Phase A (`release.yml`) uses owner-initiated `workflow_dispatch` (`dry_run: true`
+by default, `contents: read` workflow permissions) and runs `promote` immediately
+after `plan` and `validate` succeed, without a separate `gtar-production`
+environment approval pause or `APPROVAL_READ_TOKEN` check. Immediately inside
+`promote`, the controller still reruns and fingerprints all Cloudflare project,
+D1 readiness, and scoped Git ref gates (`PLANNED_PROTECTION`, `PLANNED_REFS`)
+before its one atomic non-force `main` fast-forward.
 
-The single maintainer can dispatch and then approve the same run, as two distinct
-human actions. After exact-SHA validation passes, GitHub pauses the `promote` job
-at `gtar-production`; its job name shows the candidate PROD tag and full source
-SHA. Review the plan summary and completed validation, then use **Review
-deployments → gtar-production → Approve and deploy** on that run. Include a comment
-identifying the exact DEV tag/full SHA and computed PROD tag for the audit trail.
-Dispatch, a checkbox/input, elapsed time, and a successful test run are not
-approval. Reject/cancel leaves the protected job unstarted and production refs
-untouched. GitHub records the reviewer and deployment approval in the run; the
-protected environment releases `PROD_PUSH_TOKEN` only after approval. No automatic
-approval API, alternate environment, or new credential is introduced. Immediately
-inside the approved job, the controller still reruns and fingerprints all gates
-before its one atomic transaction. This deliberately permits human self-approval,
-not administrator bypass or removal of the required-reviewer boundary.
+Phase B (`web/scripts/gtar1-export.cjs`) is a separate owner-run step for
+`ozzzmond/GTAR1` Production and Demo. Stability approval (creating the stable
+PROD tag `v1.2.N` on the exact tested `main` SHA after Phase A QA) is necessary
+but not sufficient for Phase B: actual snapshot export (`--out`) requires
+`--expected-sha <40-char-sha>` matching `HEAD` and `refs/tags/v1.2.N^{commit}`,
+plus explicit owner release authorization (`--release-auth ozzzmond:phase-b-release:v1.2.N:<sha>`,
+`--release-auth-file`, or `GTAR_PHASE_B_RELEASE_AUTH`) bound to both the stable
+PROD tag and exact SHA, with scope `phase-b-release` (rejecting missing,
+mismatched, or stability-only approvals). Cross-repository GTAR1 tags, secrets,
+and Cloudflare deployments remain owner-operated in `ozzzmond/GTAR1`.
 
-Native GitHub behavior: [environment protection rules](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
-and [reviewing deployments](https://docs.github.com/en/actions/how-tos/managing-workflow-runs-and-deployments/managing-deployments/reviewing-deployments).
-These settings are operator prerequisites; this PR does not change the live environment.
+External configuration adjustments for V3.0 (operator prerequisites; this PR
+does not change live settings):
 
-Repository secrets:
-
-- `APPROVAL_READ_TOKEN`: read-only GitHub credential able to GET environment and
-  environment branch policies (appropriate Actions/
-  Administration read permissions for the chosen credential type).
+- **Repository secret** `PROD_PUSH_TOKEN`: dedicated GitHub credential restricted
+  to this repository with Contents write and workflow-file update permission as
+  required to push the tested checkpoint containing workflows. Move/provision
+  `PROD_PUSH_TOKEN` as a repository secret because Phase A `release.yml` no
+  longer uses `environment: gtar-production`. Configure main protections to permit
+  this authorized fast-forward; rejected pushes fail closed. Use a credential
+  whose push is received by the existing Pages Git integration.
+- `APPROVAL_READ_TOKEN` and the `gtar-production` GitHub environment are no
+  longer required by Phase A `release.yml`.
 - `CF_PAGES_READ_TOKEN`: Cloudflare token scoped to the account with **Cloudflare
-  Pages Read** only. It performs authenticated GETs, never a deployment request.
+  Pages Read** and **D1 Read** only. It performs authenticated GETs, never a
+  deployment or mutation request.
 - Repository variable `CF_ACCOUNT_ID`: actual 32-character account ID containing
   project `gtar-web`.
-- **Environment secret** `PROD_PUSH_TOKEN`: dedicated GitHub credential restricted
-  to this repository with Contents write and workflow-file update permission as
-  required to push the tested checkpoint containing workflows. Configure main
-  protections to permit this authorized fast-forward without bypassing human
-  approval; rejected pushes fail closed. Do not place it in repository secrets.
-  Use a credential whose push is received by the existing Pages Git integration.
 
 ### Automatic PROD D1 migration readiness
 

@@ -146,18 +146,6 @@ function runtimeContract(root, sha, exact = true) {
       git('show', `${sha}:web/src/types/gtar.ts`).includes('typeof __GTAR_PROD_VERSION__')
   } catch { return false }
 }
-function approvalContract(env, policies) {
-  const reviewers = env.protection_rules?.find(r => r.type === 'required_reviewers')
-  // Native environment approval is a separate human action after validation.
-  // The sole maintainer may approve their own run; dispatch alone never releases secrets.
-  const maintainer = reviewers?.reviewers?.some(r => r.type === 'User' &&
-    r.reviewer?.type === 'User' && r.reviewer.login === 'ozzzmond' && r.reviewer.id === 17817198)
-  must(env.name === 'gtar-production' && reviewers?.prevent_self_review === false && maintainer && env.can_admins_bypass === false,
-    'gtar-production requires maintainer ozzzmond as human reviewer, self approval allowed, no admin bypass')
-  must(env.deployment_branch_policy?.custom_branch_policies === true && env.deployment_branch_policy?.protected_branches === false &&
-    policies.branch_policies?.length === 1 && policies.branch_policies[0].name === 'main' && policies.branch_policies[0].type === 'branch',
-    'Approval environment must allow only main branch')
-}
 function projectContract(p) {
   const c = p.source?.config
   must(p.name === 'gtar-web' && typeof p.id === 'string' && p.id && p.production_branch === 'main' && p.source?.type === 'github' &&
@@ -191,16 +179,12 @@ async function getJson(url, token, cloudflare = false) {
 }
 async function externalGate(e, fetcher = getJson, withStages = false) {
   must(e.GITHUB_REPOSITORY_ID === String(repository.id), 'GITHUB_REPOSITORY_ID missing/mismatched')
-  const base = `https://api.github.com/repos/${e.GITHUB_REPOSITORY}`
   const read = (stage, ...args) => withStages ? verifyStage(stage, () => fetcher(...args)) : fetcher(...args)
-  const env = await read('github-environment', `${base}/environments/gtar-production`, e.APPROVAL_READ_TOKEN)
-  const policies = await read('github-policy', `${base}/environments/gtar-production/deployment-branch-policies`, e.APPROVAL_READ_TOKEN)
-  approvalContract(env, policies)
   must(/^[0-9a-f]{32}$/.test(e.CF_ACCOUNT_ID || ''), 'CF_ACCOUNT_ID missing/invalid')
   const cf = `https://api.cloudflare.com/client/v4/accounts/${e.CF_ACCOUNT_ID}/pages/projects/gtar-web`
   const project = await read('cloudflare-project', cf, e.CF_PAGES_READ_TOKEN, true)
   projectContract(project)
-  const protection = createHash('sha256').update(JSON.stringify({ env, policies, project: { id: project.id, name: project.name, production_branch: project.production_branch, source: project.source, build_config: project.build_config, d1: project.deployment_configs?.production?.d1_databases } })).digest('hex')
+  const protection = createHash('sha256').update(JSON.stringify({ project: { id: project.id, name: project.name, production_branch: project.production_branch, source: project.source, build_config: project.build_config, d1: project.deployment_configs?.production?.d1_databases } })).digest('hex')
   return { project, cf, protection }
 }
 function refresh(root) {
@@ -390,4 +374,4 @@ async function main(mode, e = process.env) {
   must(result.state === 'PROD_PROMOTED_BUT_UNVERIFIED', result.state)
 }
 if (require.main === module) main(process.argv[2]).catch(error => { emit({ error: error.message }); process.exitCode = 1 })
-module.exports = { plan, abandonedBaseline, legacyReconciliation, runtimeContract, approvalContract, projectContract, deploymentProof, classify, promote, externalGate, runtimeProof, scopedRefs, snapshotContract, refresh, freshContract, migrationCheckpoint, readD1Migrations, d1Readiness, main, classifyVerificationFailure }
+module.exports = { plan, abandonedBaseline, legacyReconciliation, runtimeContract, projectContract, deploymentProof, classify, promote, externalGate, runtimeProof, scopedRefs, snapshotContract, refresh, freshContract, migrationCheckpoint, readD1Migrations, d1Readiness, main, classifyVerificationFailure }

@@ -36,8 +36,6 @@ function fixture(t, tag = 'v1.0.108-dev.11') {
   const plan = () => C.plan(repo, tag, sha, 'refs/heads/main', mainSha)
   return { repo, git, put, tag, sha, mainSha, plan, remote }
 }
-const protectedEnv = () => ({ name: 'gtar-production', can_admins_bypass: false, protection_rules: [{ type: 'required_reviewers', prevent_self_review: false, reviewers: [{ type: 'User', reviewer: { type: 'User', login: 'ozzzmond', id: 17817198 } }] }], deployment_branch_policy: { custom_branch_policies: true, protected_branches: false } })
-const policies = { branch_policies: [{ name: 'main', type: 'branch' }] }
 const project = () => ({ id: 'project-id', name: 'gtar-web', production_branch: 'main', source: { type: 'github', config: { owner: 'ozzzmond', repo_name: 'GTAR', production_branch: 'main', production_deployments_enabled: true } }, canonical_deployment: { id: 'deployment-id' } })
 const deployment = sha => ({ id: 'deployment-id', project_id: 'project-id', project_name: 'gtar-web', environment: 'production', source: { type: 'github', config: { owner: 'ozzzmond', repo_name: 'GTAR' } }, deployment_trigger: { type: 'github:push', metadata: { branch: 'main', commit_hash: sha, commit_dirty: false } }, created_on: '2026-10-04T01:01:00Z', is_skipped: false, latest_stage: { name: 'deploy', status: 'success' } })
 test('shared parser retains version policy, safe arithmetic, suffix rejection', () => {
@@ -86,35 +84,6 @@ test('divergent main, baseline discrepancy/missing, higher baseline and missing 
   const next = j.git('rev-parse', 'HEAD'); j.git('tag', 'v1.0.108-dev.12'); j.git('update-ref', 'refs/remotes/origin/main', tip); j.git('update-ref', 'refs/remotes/origin/dev', next)
   assert.throws(() => C.plan(j.repo, 'v1.0.108-dev.12', next, 'refs/heads/main', tip))
   assert.equal(C.runtimeContract(f.repo, 'a'.repeat(40)), false)
-})
-test('solo maintainer can separately approve their own protected run', () => {
-  const env = protectedEnv()
-  assert.equal(env.protection_rules[0].prevent_self_review, false)
-  assert.equal(env.protection_rules[0].reviewers.length, 1)
-  C.approvalContract(env, policies)
-})
-test('solo approval fails closed without the human maintainer, no bypass or exact main policy', () => {
-  for (const change of [
-    e => { e.name = 'production' },
-    e => { e.can_admins_bypass = true },
-    e => { delete e.can_admins_bypass },
-    e => { e.protection_rules[0].prevent_self_review = true },
-    e => { delete e.protection_rules[0].prevent_self_review },
-    e => { e.protection_rules = [] },
-    e => { e.protection_rules[0].reviewers = [] },
-    e => { e.protection_rules[0].reviewers[0].type = 'Team' },
-    e => { e.protection_rules[0].reviewers[0].reviewer.type = 'Bot' },
-    e => { e.protection_rules[0].reviewers[0].reviewer.login = 'other' },
-    e => { e.protection_rules[0].reviewers[0].reviewer.id = 1 },
-    e => { e.deployment_branch_policy.custom_branch_policies = false },
-    e => { e.deployment_branch_policy.protected_branches = true }
-  ]) {
-    const env = protectedEnv(); change(env); assert.throws(() => C.approvalContract(env, policies))
-  }
-  for (const branch_policies of [[], [{ name: '*', type: 'branch' }], [{ name: 'main', type: 'tag' }],
-    [{ name: 'dev', type: 'branch' }], [...policies.branch_policies, { name: 'dev', type: 'branch' }]]) {
-    assert.throws(() => C.approvalContract(protectedEnv(), { branch_policies }))
-  }
 })
 test('Cloudflare proof rejects preview, generic success, old/short SHA, wrong producer/project and old time', () => {
   const sha = 'a'.repeat(40), after = '2026-10-04T01:00:00Z'
@@ -216,13 +185,11 @@ test('main build identity derives exact DEV checkpoint for untagged RC and optio
   assert.throws(() => resolveReleaseIdentity(f.repo, { ...env, VITE_APP_ENV: 'debug' }, adapter), /debug/)
   f.git('tag', 'v1.0.108-dev.12'); assert.throws(() => resolveReleaseIdentity(f.repo, env, adapter), /one exact clean/)
 })
-test('readiness needs no retired DEV rulesets; remaining external gates fail closed', async () => {
-  const e = { GITHUB_REPOSITORY: 'ozzzmond/GTAR', GITHUB_REPOSITORY_ID: String(require('../../.github/release_repository.cjs').id), APPROVAL_READ_TOKEN: 'test', CF_ACCOUNT_ID: 'a'.repeat(32), CF_PAGES_READ_TOKEN: 'test' }
+test('Phase A readiness needs no gtar-production environment or retired DEV rulesets; remaining external gates fail closed', async () => {
+  const e = { GITHUB_REPOSITORY: 'ozzzmond/GTAR', GITHUB_REPOSITORY_ID: String(require('../../.github/release_repository.cjs').id), CF_ACCOUNT_ID: 'a'.repeat(32), CF_PAGES_READ_TOKEN: 'test' }
   const calls = []
   const fetcher = async url => {
     calls.push(url)
-    if (url.endsWith('/gtar-production')) return protectedEnv()
-    if (url.endsWith('/deployment-branch-policies')) return policies
     if (url.startsWith('https://api.cloudflare.com/')) return project()
     throw new Error(`Unexpected API read: ${url}`)
   }
@@ -232,43 +199,30 @@ test('readiness needs no retired DEV rulesets; remaining external gates fail clo
   assert.equal(calls.length, 0)
   const ready = await C.externalGate(e, fetcher)
   assert.equal(ready.project.name, 'gtar-web')
-  assert.equal(calls.length, 3)
-  assert.deepEqual(calls.slice(0, 2), ['https://api.github.com/repos/ozzzmond/GTAR/environments/gtar-production', 'https://api.github.com/repos/ozzzmond/GTAR/environments/gtar-production/deployment-branch-policies'])
-  assert.ok(calls.every(url => !url.includes('/rulesets')))
+  assert.equal(calls.length, 1)
+  assert.ok(calls.every(url => !url.includes('/rulesets') && !url.includes('/environments/gtar-production')))
   await assert.rejects(C.externalGate(e, async () => { throw new Error('403') }), /403/)
   await assert.rejects(C.externalGate({ ...e, CF_ACCOUNT_ID: '' }, fetcher), /CF_ACCOUNT_ID/)
-  for (const endpoint of ['/gtar-production', '/deployment-branch-policies', '/pages/projects/gtar-web']) {
-    await assert.rejects(C.externalGate(e, async url => url.endsWith(endpoint) ? {} : fetcher(url)))
-    await assert.rejects(C.externalGate(e, async url => {
-      if (url.endsWith(endpoint)) throw new Error('read unavailable')
-      return fetcher(url)
-    }), /read unavailable/)
-  }
+  await assert.rejects(C.externalGate(e, async () => ({})))
+  await assert.rejects(C.externalGate(e, async () => { throw new Error('read unavailable') }), /read unavailable/)
   const p = { sha: 'a'.repeat(40), mainSha: 'b'.repeat(40), prodTag: 'v1.1.119' }, refs = { 'refs/heads/dev': p.sha }
   const validated = { VALIDATED_SHA: p.sha, PLANNED_MAIN: p.mainSha, PLANNED_PROD: p.prodTag, PLANNED_REFS: JSON.stringify(refs), PLANNED_PROTECTION: ready.protection }
-  for (const change of [
-    (url, data) => { if (url.endsWith('/gtar-production')) data.protection_rules.push({ type: 'wait_timer', wait_timer: 1 }) },
-    (url, data) => { if (url.includes('api.cloudflare.com')) data.build_config = { build_command: 'changed' } }
-  ]) {
-    const fresh = await C.externalGate(e, async url => { const data = structuredClone(await fetcher(url)); change(url, data); return data })
-    assert.notEqual(fresh.protection, ready.protection)
-    assert.throws(() => C.freshContract(p, validated, refs, fresh.protection), /Post-approval/)
-  }
+  const fresh = await C.externalGate(e, async url => { const data = structuredClone(await fetcher(url)); data.build_config = { build_command: 'changed' }; return data })
+  assert.notEqual(fresh.protection, ready.protection)
+  assert.throws(() => C.freshContract(p, validated, refs, fresh.protection), /Post-approval/)
 })
-test('workflow isolates tested source and protected mutation; fresh recheck, one validation, terminal report', () => {
+test('workflow isolates tested source and protected mutation without Phase A environment gate; fresh recheck, one validation, terminal report', () => {
   const promoteJob = yaml.split('  promote:\n')[1].split('  verify:\n')[0]
   assert.match(promoteJob, /needs: \[plan, validate\]/)
-  assert.match(promoteJob, /environment: gtar-production/)
-  assert.match(promoteJob, /name: Authorize \$\{\{ needs.plan.outputs.prod_tag \}\} from \$\{\{ needs.plan.outputs.sha \}\}/)
-  assert.equal(yaml.split('environment: gtar-production').length - 1, 1)
+  assert.match(promoteJob, /name: Promote \$\{\{ needs.plan.outputs.prod_tag \}\} from \$\{\{ needs.plan.outputs.sha \}\}/)
+  assert.doesNotMatch(yaml, /environment:\s*gtar-production/)
+  assert.doesNotMatch(yaml, /APPROVAL_READ_TOKEN/)
   assert.equal(yaml.split('secrets.PROD_PUSH_TOKEN').length - 1, 1)
   assert.match(promoteJob, /secrets.PROD_PUSH_TOKEN/)
   assert.doesNotMatch(yaml, /review_pending_deployments|pending_deployments|environment:.*inputs/)
   const readme = readSource(path.join(root, 'RELEASE_WORKFLOW_README.md'))
-  assert.match(readme, /self-review\*\* unchecked \(`false`\)/)
-  assert.match(readme, /Approve and deploy/)
-  assert.match(readme, /Dispatch,[\s\S]*are not\napproval/)
-  assert.match(yaml, /environment: gtar-production/)
+  assert.match(readme, /no\s+longer\s+uses `environment: gtar-production`/)
+  assert.match(readme, /phase-b-release/)
   assert.match(yaml, /ref: \$\{\{ github.sha \}\}/)
   assert.match(yaml, /ref: \$\{\{ needs.plan.outputs.sha \}\}/)
   assert.match(yaml, /VALIDATED_SHA:[\s\S]+PLANNED_REFS:/)
@@ -278,9 +232,10 @@ test('workflow isolates tested source and protected mutation; fresh recheck, one
   assert.doesNotMatch(yaml, /contents: write|wrangler|gradle|\.apk|setup-java|release_metadata\.py/)
   assert.doesNotMatch(yaml, /^  (push|schedule|pull_request):/m)
   const source = readSource(path.join(root, '.github/prod_controller.cjs'))
+  assert.equal(C.approvalContract, undefined)
   assert.match(source, /Post-approval state differs/); assert.match(source, /'push', '--atomic'/)
   assert.doesNotMatch(source, /--force|force-with-lease/)
-  assert.doesNotMatch(source, /freezeContract|gtar-release-freeze|\/rulesets/)
+  assert.doesNotMatch(source, /freezeContract|gtar-release-freeze|\/rulesets|approvalContract/)
   assert.doesNotMatch(yaml, /gtar-release-freeze|\/rulesets/)
   assert.match(source, /PROD_PROMOTED_BUT_UNVERIFIED/)
 })
