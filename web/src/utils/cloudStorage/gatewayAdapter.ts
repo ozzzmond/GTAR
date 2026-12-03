@@ -22,7 +22,9 @@ async function errorCode(response: Response): Promise<string> {
 export function createGatewayAdapter(fetchImpl: FetchLike = (input, init) => fetch(input, init)): CloudStorageAdapter {
   const call = async (path: string, init: RequestInit): Promise<Response> => {
     try {
-      return await fetchImpl(`${CLOUD_BACKUP_API}${path}`, { cache: 'no-store', credentials: 'omit', ...init })
+      // same-origin: Cloudflare Access (DEV and previews) needs its cookie to let the request through.
+      // The Pages function drops Cookie before the Worker, which refuses any request that still has one.
+      return await fetchImpl(`${CLOUD_BACKUP_API}${path}`, { cache: 'no-store', credentials: 'same-origin', ...init })
     } catch {
       throw new CloudStorageError('NETWORK')
     }
