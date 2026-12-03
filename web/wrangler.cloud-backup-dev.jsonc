@@ -3,6 +3,8 @@
   "name": "gtar-cloud-backup-dev",
   "main": "workers/cloudBackupWorker.ts",
   "compatibility_date": "2026-09-10",
+  "workers_dev": false,
+  "preview_urls": false,
   "r2_buckets": [
     { "binding": "CLOUDBACKUP_BUCKET", "bucket_name": "gtar-cloud-backup-dev" }
   ],

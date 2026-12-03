@@ -110,7 +110,10 @@ test('#689 release safety: only GTAR DEV preview binds Cloud Backup; production,
   const dev = JSON.parse(read('wrangler.cloud-backup-dev.jsonc'))
   assert.equal(dev.name, 'gtar-cloud-backup-dev')
   assert.deepEqual(dev.r2_buckets, [{ binding: 'CLOUDBACKUP_BUCKET', bucket_name: 'gtar-cloud-backup-dev' }])
-  assert.ok(!dev.vars.CLOUDBACKUP_ORIGIN.split(',').includes('https://gtar-web.pages.dev'), 'PROD origin is never allowed')
+  const { originAllowed } = require('../workers/cloudBackupWorker.ts')
+  assert.equal(originAllowed('https://gtar-web.pages.dev', dev.vars.CLOUDBACKUP_ORIGIN), false, 'PROD origin is never allowed')
+  assert.equal(originAllowed('https://dev.gtar-web.pages.dev', dev.vars.CLOUDBACKUP_ORIGIN), true)
+  assert.equal(dev.workers_dev, false, 'reachable only through the Pages service binding')
 })
 
 test('#689 GTAR1 export carries no Cloud Backup function, Worker or binding', () => {
