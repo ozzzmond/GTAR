@@ -98,14 +98,14 @@ test('A/B/C bootstrap preserves web tree, ancestry and exact trusted helper byte
   assert.equal(controller.runtimeContract(f.repo, f.baseline, false), true)
 })
 
-test('bootstrap B cannot build PROD; C needs atomic PROD identity; validation cannot emit it', t => {
+test('bootstrap B cannot build PROD; C supports untagged RC and optional matching PROD tag; validation cannot emit it', t => {
   const f = fixture(t)
   f.git('checkout', '--detach', f.b)
   assert.throws(() => resolveReleaseIdentity(f.repo, { CF_PAGES_BRANCH: 'main', CF_PAGES_COMMIT_SHA: f.b }, f.adapter), /one exact clean DEV/)
   f.git('checkout', 'dev')
   assert.equal(resolveReleaseIdentity(f.repo, { GTAR_VALIDATE_SHA: f.c }, f.adapter), null)
   const env = { CF_PAGES_BRANCH: 'main', CF_PAGES_COMMIT_SHA: f.c }
-  assert.throws(() => resolveReleaseIdentity(f.repo, env, f.adapter), /Canonical release tag/)
+  assert.deepEqual(resolveReleaseIdentity(f.repo, env, f.adapter), { version: '1.2.0', sourceTag: R2.tag, sha: f.c })
   f.git('tag', R2.prodTag, f.c)
   assert.deepEqual(resolveReleaseIdentity(f.repo, env, f.adapter), { version: '1.2.0', sourceTag: R2.tag, sha: f.c })
   controller.runtimeProof({ version: '1.2.0', sourceTag: R2.tag, sha: f.c }, f.c, R2.prodTag)

@@ -34,12 +34,22 @@ Agent flow and handoff standard: [AGENTS.md](AGENTS.md#agent-handoff-standard)
 ## Executable Web/PWA production controller
 
 The dispatch-only `release.yml` retains the reviewed order: plan → exact-SHA Web
-validation → protected human approval → fresh full recheck → atomic non-force
-main/PROD-tag transaction → existing Cloudflare Pages Git build → production
-verification → terminal report. Dry run defaults to true, performs gates only,
-and claims no tests/build. There is no stage, APK, Gradle, signing, GitHub Release,
-Wrangler deployment, API deployment, source rewrite, automatic rollback or DEV
-baseline mutation. The active repository is Web/PWA only. Android stays frozen in its separate repository.
+validation → fresh full recheck → atomic non-force
+`main` fast-forward (untagged PROD release candidate) → existing Cloudflare Pages
+Git build → production verification → terminal report. Dry run defaults to true,
+performs gates only, and claims no tests/build. Phase A requires owner-initiated
+manual `workflow_dispatch` with authenticated GitHub permissions, and no longer
+pauses for a separate `gtar-production` environment approval gate after
+validation. Phase A does not create or require a PROD tag; after real-world QA
+(stability approval), the owner manually creates the matching stable PROD tag on
+that exact tested SHA with no file edit, version bump, or additional commit.
+Phase B (`gtar1-export.cjs`) remains restricted to explicitly approved stable
+PROD tags and additionally requires separate explicit owner release authorization
+bound to both the stable PROD tag and exact SHA. There is no automatic
+deployment on DEV merge, stage, APK, Gradle, signing, GitHub Release, Wrangler
+deployment, API deployment, source rewrite, automatic rollback, or DEV baseline
+mutation. The active repository is Web/PWA only. Android stays frozen in its
+separate repository.
 
 `release_metadata.cjs` remains the sole DEV parser and committed metadata reader;
 its preview CLI/exports remain compatible. `prod_controller.cjs` is trusted code
@@ -47,7 +57,7 @@ from the exact dispatch SHA on reviewed `main`, never from the checkpoint. The
 validation job checks out only the selected SHA and receives no release secrets.
 All gate failures exit nonzero before production mutation.
 
-### Exact source and approval gates
+### Exact source, Phase A dispatch, and Phase B authorization gates
 
 Required inputs are the exact DEV tag and full lowercase SHA. Gates require a
 clean numeric tag, latest positive-iteration numeric DEV, exact dev tip,
@@ -60,52 +70,46 @@ exact pinned one-time reconciliation in [release history](docs/release-history.m
 The checkpoint must contain the reviewed release identity helper/parser bytes and
 Vite/runtime integration. Next DEV is an advisory baseline string only, not a Git tag.
 
-Configure GitHub **Settings → Environments → gtar-production** before execution:
-required human reviewer **ozzzmond** (GitHub User ID `17817198`), **Prevent
-self-review** unchecked (`false`), administrator bypass **disabled**
-(`can_admins_bypass=false`), and deployment branch policies allowing only branch
-**main** (no tag policy). Keep required reviewers enabled; an empty reviewer list,
-team-only/bot reviewer, missing maintainer, or enabled self-review prevention
-blocks. `plan` reads and verifies that existing environment before the job can
-reference it. Missing, inaccessible, incomplete or unprotected configuration
-blocks. The environment job enforces the actual approval; dispatch is not approval.
-Protection is checked again after approval and fingerprinted against the plan.
-Do not remove protection or rotate its policy during an approved run.
+Phase A (`release.yml`) uses owner-initiated `workflow_dispatch` (`dry_run: true`
+by default, `contents: read` workflow permissions) and targets
+`environment: gtar-production` on `promote` so `PROD_PUSH_TOKEN` remains
+environment-scoped under the `main`-only deployment branch policy, without a
+separate required-reviewer pause or `APPROVAL_READ_TOKEN` / `approvalContract`
+check. Immediately inside `promote`, the controller still reruns and
+fingerprints all Cloudflare project, D1 readiness, and scoped Git ref gates
+(`PLANNED_PROTECTION`, `PLANNED_REFS`) before its one atomic non-force `main`
+fast-forward.
 
-The single maintainer can dispatch and then approve the same run, as two distinct
-human actions. After exact-SHA validation passes, GitHub pauses the `promote` job
-at `gtar-production`; its job name shows the candidate PROD tag and full source
-SHA. Review the plan summary and completed validation, then use **Review
-deployments → gtar-production → Approve and deploy** on that run. Include a comment
-identifying the exact DEV tag/full SHA and computed PROD tag for the audit trail.
-Dispatch, a checkbox/input, elapsed time, and a successful test run are not
-approval. Reject/cancel leaves the protected job unstarted and production refs
-untouched. GitHub records the reviewer and deployment approval in the run; the
-protected environment releases `PROD_PUSH_TOKEN` only after approval. No automatic
-approval API, alternate environment, or new credential is introduced. Immediately
-inside the approved job, the controller still reruns and fingerprints all gates
-before its one atomic transaction. This deliberately permits human self-approval,
-not administrator bypass or removal of the required-reviewer boundary.
+Phase B (`web/scripts/gtar1-export.cjs`) is a separate owner-run step for
+`ozzzmond/GTAR1` Production and Demo. Stability approval (creating the stable
+PROD tag `v1.2.N` on the exact tested `main` SHA after Phase A QA) is necessary
+but not sufficient for Phase B: actual snapshot export (`--out`) requires
+`--expected-sha <40-char-sha>` matching `HEAD` and `refs/tags/v1.2.N^{commit}`,
+plus explicit owner release authorization (`--release-auth ozzzmond:phase-b-release:v1.2.N:<sha>`,
+`--release-auth-file`, or `GTAR_PHASE_B_RELEASE_AUTH`) bound to both the stable
+PROD tag and exact SHA, with scope `phase-b-release` (rejecting missing,
+mismatched, or stability-only approvals). Cross-repository GTAR1 tags, secrets,
+and Cloudflare deployments remain owner-operated in `ozzzmond/GTAR1`.
 
-Native GitHub behavior: [environment protection rules](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)
-and [reviewing deployments](https://docs.github.com/en/actions/how-tos/managing-workflow-runs-and-deployments/managing-deployments/reviewing-deployments).
-These settings are operator prerequisites; this PR does not change the live environment.
+External configuration adjustments for V3.0 (operator prerequisites; this PR
+does not change live settings):
 
-Repository secrets:
-
-- `APPROVAL_READ_TOKEN`: read-only GitHub credential able to GET environment and
-  environment branch policies (appropriate Actions/
-  Administration read permissions for the chosen credential type).
+- **Environment secret** `PROD_PUSH_TOKEN` (in `gtar-production`): dedicated
+  GitHub credential restricted to this repository with Contents write and
+  workflow-file update permission as required to push the tested checkpoint
+  containing workflows. Retain `gtar-production` with deployment branch policy
+  restricted to `main` only; owner disables **Required reviewers** on
+  `gtar-production` after compatible workflow rollout so Phase A requires no
+  separate reviewer approval. Do not place `PROD_PUSH_TOKEN` in repository
+  secrets. Configure main protections to permit this authorized fast-forward;
+  rejected pushes fail closed. Use a credential whose push is received by the
+  existing Pages Git integration.
+- `APPROVAL_READ_TOKEN` is no longer required by Phase A `release.yml`.
 - `CF_PAGES_READ_TOKEN`: Cloudflare token scoped to the account with **Cloudflare
-  Pages Read** only. It performs authenticated GETs, never a deployment request.
+  Pages Read** and **D1 Read** only. It performs authenticated GETs, never a
+  deployment or mutation request.
 - Repository variable `CF_ACCOUNT_ID`: actual 32-character account ID containing
   project `gtar-web`.
-- **Environment secret** `PROD_PUSH_TOKEN`: dedicated GitHub credential restricted
-  to this repository with Contents write and workflow-file update permission as
-  required to push the tested checkpoint containing workflows. Configure main
-  protections to permit this authorized fast-forward without bypassing human
-  approval; rejected pushes fail closed. Do not place it in repository secrets.
-  Use a credential whose push is received by the existing Pages Git integration.
 
 ### Automatic PROD D1 migration readiness
 
@@ -166,17 +170,17 @@ non-forced. It recomputes every gate and compares only `refs/heads/main`,
 against the validated plan, plus the protection/project fingerprint. It rereads
 these scoped refs immediately before push. Drift in any scoped ref blocks;
 `refs/pull/*` and unrelated tags are outside the snapshot.
-A pre-push hook verifies the server-advertised expected old main SHA and absent
-PROD tag; **both** updates must be present (a no-op main update cannot silently
-allow tag-only mutation). Receive-pack compares old refs atomically. The single
-`git push --atomic` fast-forwards main to the tested SHA and creates the lightweight
-computed PROD tag on that same SHA. Unsupported atomic push or non-fast-forward
-history is a blocker. No force flags, source commit, merge or rebase occurs.
+A pre-push hook verifies the server-advertised expected old main SHA;
+receive-pack compares old refs atomically. The single `git push --atomic`
+fast-forwards main to the tested SHA without creating a PROD tag. Unsupported
+atomic push or non-fast-forward history is a blocker. No force flags, source
+commit, merge or rebase occurs.
 
 Every push outcome is followed by read-only ref inspection, even after transport
-failure. Both refs exactly at checkpoint means `PROD_PROMOTED_BUT_UNVERIFIED` and
-continues to verification; unchanged main plus absent tag means `NOT_PROMOTED`;
-partial, conflicting or unreadable refs mean `AMBIGUOUS_REFS_MANUAL_REVIEW`.
+failure. `main` at checkpoint with absent PROD tag means
+`PROD_PROMOTED_BUT_UNVERIFIED` and continues to verification; unchanged main plus
+absent tag means `NOT_PROMOTED`; partial, unexpected PROD tag, conflicting or
+unreadable refs mean `AMBIGUOUS_REFS_MANUAL_REVIEW`.
 No blind retry occurs. An unknown state is recorded before push for interrupted
 runners. Never rerun a mutation to recover an ambiguous result: inspect refs/run
 outputs first. PROD tags are create-only. New-scheme DEV tags `v1.1.*-dev.*` may move before
@@ -187,7 +191,10 @@ the tag ruleset to exclude `v1.1.*-dev.*`. Historical tags remain untouched.
 
 Package version and GTAR_DEV_VERSION remain tested DEV source stamps. Pages main
 requires its full CF_PAGES_COMMIT_SHA to equal HEAD, one exact clean DEV tag,
-consistent committed metadata, and its computed PROD tag at the same commit.
+and consistent committed metadata. A matching PROD tag on that exact commit is
+optional (present for historical tagged releases and post-QA owner-tagged stable
+releases, absent for untagged Phase A release candidates); any colliding or
+local-only PROD tag fails closed.
 The helper fetches tags from the authority URL in
 [`.github/release_repository.cjs`](.github/release_repository.cjs) and
 checks selected tag objects against canonical remote refs. Checkout origin may
@@ -227,8 +234,8 @@ final deploy stage; and creation time strictly after the recorded push-start
 boundary. The deployment must still be canonical. This also binds new production
 proof to a new main push, because preflight forbids main already at the checkpoint.
 It checks immutable Pages deployment `release.json` against the computed version,
-source tag and full SHA and rechecks main/PROD refs. Only then is `VERIFIED_PROD`
-emitted. Any missing API field/credential, stale/preview/manual deployment,
+source tag and full SHA and rechecks `main` at the exact SHA with the candidate
+PROD tag still absent. Only then is `VERIFIED_PROD` emitted. Any missing API field/credential, stale/preview/manual deployment,
 untrusted project/source, failed build, or runtime mismatch fails closed.
 
 Environment protection, read/push secret provisioning, Pages production-branch

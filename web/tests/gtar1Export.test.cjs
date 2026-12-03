@@ -192,3 +192,59 @@ test('snapshot omits Band Sync deployment files and worker identifiers', () => {
     assert.equal(exported.services, undefined); assert.equal(exported.env.preview.services, undefined)
   } finally { fs.rmSync(out, { recursive: true, force: true }) }
 })
+
+test('Phase B requires explicit owner release authorization bound to stable PROD tag and exact SHA', () => {
+  const sha = 'a'.repeat(40)
+  const valid = `${E.PHASE_B_OWNER}:${E.PHASE_B_AUTH_SCOPE}:v1.2.13:${sha}`
+  assert.deepEqual(E.verifyReleaseAuthorization(valid, 'v1.2.13', sha), {
+    owner: E.PHASE_B_OWNER,
+    scope: E.PHASE_B_AUTH_SCOPE,
+    sourceTag: 'v1.2.13',
+    sha,
+  })
+  assert.deepEqual(E.verifyReleaseAuthorization(JSON.stringify({
+    owner: E.PHASE_B_OWNER,
+    scope: E.PHASE_B_AUTH_SCOPE,
+    sourceTag: 'v1.2.13',
+    sha,
+  }), 'v1.2.13', sha).sourceTag, 'v1.2.13')
+
+  // Missing, stability-only, wrong owner, wrong tag, and wrong/short/uppercase SHA must all fail closed.
+  assert.throws(() => E.verifyReleaseAuthorization(undefined, 'v1.2.13', sha), /authorization required/)
+  assert.throws(() => E.verifyReleaseAuthorization('', 'v1.2.13', sha), /authorization required/)
+  assert.throws(() => E.verifyReleaseAuthorization(`${E.PHASE_B_OWNER}:stability-approval:v1.2.13:${sha}`, 'v1.2.13', sha), /separate from stability approval/)
+  assert.throws(() => E.verifyReleaseAuthorization(`${E.PHASE_B_OWNER}:phase-a:v1.2.13:${sha}`, 'v1.2.13', sha), /separate from stability approval/)
+  assert.throws(() => E.verifyReleaseAuthorization(`other:${E.PHASE_B_AUTH_SCOPE}:v1.2.13:${sha}`, 'v1.2.13', sha), /owner mismatch/)
+  assert.throws(() => E.verifyReleaseAuthorization(`${E.PHASE_B_OWNER}:${E.PHASE_B_AUTH_SCOPE}:v1.2.12:${sha}`, 'v1.2.13', sha), /sourceTag mismatch/)
+  assert.throws(() => E.verifyReleaseAuthorization(`${E.PHASE_B_OWNER}:${E.PHASE_B_AUTH_SCOPE}:v1.2.13:${'b'.repeat(40)}`, 'v1.2.13', sha), /SHA mismatch/)
+  assert.throws(() => E.verifyReleaseAuthorization(`${E.PHASE_B_OWNER}:${E.PHASE_B_AUTH_SCOPE}:v1.2.13:${sha.slice(0, 7)}`, 'v1.2.13', sha), /SHA mismatch/)
+  assert.throws(() => E.verifyReleaseAuthorization(`${E.PHASE_B_OWNER}:${E.PHASE_B_AUTH_SCOPE}:v1.2.13:${sha.toUpperCase()}`, 'v1.2.13', sha), /SHA mismatch/)
+
+  // CLI --out rejects missing --expected-sha or missing/mismatched --release-auth before writing anything.
+  const repo = path.join(__dirname, '../..')
+  const tmp = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'gtar1-auth-'))
+  try {
+    const git = (...args) => require('node:child_process').execFileSync('git', args, { cwd: tmp, encoding: 'utf8', stdio: 'pipe' }).trim()
+    const work = path.join(tmp, 'repo'); fs.mkdirSync(work)
+    const wgit = (...args) => require('node:child_process').execFileSync('git', args, { cwd: work, encoding: 'utf8', stdio: 'pipe' }).trim()
+    wgit('init'); wgit('config', 'user.name', 'Test'); wgit('config', 'user.email', 'test@example.com')
+    fs.mkdirSync(path.join(work, 'web'), { recursive: true })
+    fs.writeFileSync(path.join(work, 'web/package.json'), '{"version":"1.2.13"}')
+    fs.writeFileSync(path.join(work, 'web/vite.config.ts'), '// vite')
+    wgit('add', '.'); wgit('commit', '-m', 'init'); wgit('tag', 'v1.2.13')
+    const headSha = wgit('rev-parse', 'HEAD')
+    const outDir = path.join(tmp, 'out')
+
+    // Dry run without --out succeeds without release-auth.
+    E.main(['--repo', work, '--source-tag', 'v1.2.13'])
+    assert.ok(!fs.existsSync(outDir))
+
+    // --out without --expected-sha or --release-auth fails closed and creates nothing.
+    assert.throws(() => E.main(['--repo', work, '--source-tag', 'v1.2.13', '--out', outDir]), /--expected-sha/)
+    assert.throws(() => E.main(['--repo', work, '--source-tag', 'v1.2.13', '--expected-sha', headSha, '--out', outDir]), /authorization required/)
+    assert.throws(() => E.main(['--repo', work, '--source-tag', 'v1.2.13', '--expected-sha', headSha, '--release-auth', `${E.PHASE_B_OWNER}:stability:v1.2.13:${headSha}`, '--out', outDir]), /separate from stability approval/)
+    assert.throws(() => E.main(['--repo', work, '--source-tag', 'v1.2.13', '--expected-sha', 'b'.repeat(40), '--release-auth', `${E.PHASE_B_OWNER}:${E.PHASE_B_AUTH_SCOPE}:v1.2.13:${'b'.repeat(40)}`, '--out', outDir]), /does not match --expected-sha/)
+    assert.ok(!fs.existsSync(outDir))
+    assert.ok(repo)
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }) }
+})
