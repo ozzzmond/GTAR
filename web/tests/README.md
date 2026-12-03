@@ -244,6 +244,7 @@ New or renamed tests await a human choice of primary category.
 - [batchUiTweaks574.test.cjs](batchUiTweaks574.test.cjs)
 - [bundleSplitBoundaries.test.cjs](bundleSplitBoundaries.test.cjs)
 - [chordProSections.test.cjs](chordProSections.test.cjs)
+- [cloudBackupFoundation689.test.cjs](cloudBackupFoundation689.test.cjs)
 - [cloudSyncAndBackdropUx.test.cjs](cloudSyncAndBackdropUx.test.cjs)
 - [contextualHelpUiPolish418.test.cjs](contextualHelpUiPolish418.test.cjs)
 - [crossAccountContainment.test.cjs](crossAccountContainment.test.cjs)

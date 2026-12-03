@@ -61,6 +61,8 @@ import { DebugLogsModal } from './DebugLogsModal'
 import { OnlineSourcesDialog, OnlineSourcesRow } from './OnlineSourcesRow'
 import { StageToolRows } from './StageToolRows'
 import { TvSyncRow } from './TvSyncRow'
+import { CloudBackupRow } from './CloudBackupRow'
+import { cloudBackupBuildEnabled } from '../utils/cloudBackupSettings'
 import { TvPresentationModal } from './TvPresentationModal'
 import { MidiRow } from '../midi/MidiRow'
 import { MidiDialog } from '../midi/MidiDialog'
@@ -396,7 +398,7 @@ export const Header: React.FC<HeaderProps> = ({
           <Wrench className="w-4 h-4 text-app-accent shrink-0" aria-hidden="true" />
           <span className="text-xs font-bold text-app-heading">Advanced Tools</span>
         </div>
-        <AdvancedToolsHelp stageTools={STAGE_TOOLS.map(tool => tool.name)} extensions={extensionHost.entries.map(entry => entry.manifest)} />
+        <AdvancedToolsHelp stageTools={STAGE_TOOLS.map(tool => tool.name)} extensions={extensionHost.entries.map(entry => entry.manifest)} cloudBackup={cloudBackupBuildEnabled} />
       </div>
 
       {/* Online song sources: opt-in, off by default; the row opens its app-level dialog (#516) */}
@@ -407,6 +409,9 @@ export const Header: React.FC<HeaderProps> = ({
 
       {/* TV Sync: in Advanced Tools with explicit on/off switch (#574) */}
       <TvSyncRow rowClass={popoverItem} onOpenDialog={() => openAdvancedToolsDialog('tv-sync')} />
+
+      {/* Cloud Backup: off by default; DEV builds only until the owner approves PROD (#689) */}
+      {cloudBackupBuildEnabled && <CloudBackupRow rowClass={popoverItem} />}
 
       {/* MIDI: off by default; the row opens its app-level dialog (#536) */}
       <MidiRow rowClass={popoverItem} onOpenDialog={() => openAdvancedToolsDialog('midi')} />
