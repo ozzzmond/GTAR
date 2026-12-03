@@ -247,6 +247,8 @@ New or renamed tests await a human choice of primary category.
 - [cloudBackupDialog689.test.cjs](cloudBackupDialog689.test.cjs)
 - [cloudBackupFoundation689.test.cjs](cloudBackupFoundation689.test.cjs)
 - [cloudBackupNow689.test.cjs](cloudBackupNow689.test.cjs)
+- [cloudSetlistSharing690.test.cjs](cloudSetlistSharing690.test.cjs)
+- [cloudSetlistSharingUi690.test.cjs](cloudSetlistSharingUi690.test.cjs)
 - [cloudSyncAndBackdropUx.test.cjs](cloudSyncAndBackdropUx.test.cjs)
 - [contextualHelpUiPolish418.test.cjs](contextualHelpUiPolish418.test.cjs)
 - [crossAccountContainment.test.cjs](crossAccountContainment.test.cjs)

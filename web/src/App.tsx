@@ -73,6 +73,7 @@ import type { ExplorerTarget } from './components/MusicExplorerNav'
 import { ShareSetlistModal } from './components/ShareSetlistModal'
 import { ImportSharedSetlistModal } from './components/ImportSharedSetlistModal'
 import { validateSharedSetlistPayload, type SharedSetlistPayload } from './utils/sharedSetlist'
+import { useCloudShareLinks } from './utils/useCloudShareLinks'
 import { WebsiteUrlSourceModal } from './components/WebsiteUrlSourceModal'
 import type { SongFontStyleOption } from './components/StageSettingsModal'
 import { StageErrorBoundary } from './components/StageErrorBoundary'
@@ -590,6 +591,13 @@ function LibraryApp() {
   const [incomingSharedSetlist, setIncomingSharedSetlist] = useState<SharedSetlistPayload | null>(null)
   // True when StageView enters fullscreen or focus mode — hides the global Header
   const [isStagePerformanceMode, setIsStagePerformanceMode] = useState(false)
+
+  // #690 cloud setlist links and the cloud "Shared with me" preview use the same import preview.
+  const notifyCloudShare = useCallback((text: string) => {
+    setToastMessage(text)
+    setTimeout(() => setToastMessage(null), 6000)
+  }, [setToastMessage])
+  const cloudShare = useCloudShareLinks(setIncomingSharedSetlist, notifyCloudShare)
 
   // Track in-flight and successfully processed tokens to prevent duplicate requests or retry loops
   const inFlightShareRef = useRef<string | null>(null)
@@ -1982,7 +1990,7 @@ function LibraryApp() {
       {incomingSharedSetlist && (
         <ImportSharedSetlistModal
           sharedSetlist={incomingSharedSetlist}
-          onImport={handleImportSharedSetlist}
+          onImport={(shared) => { handleImportSharedSetlist(shared); cloudShare.afterImport(shared) }}
           localSetlists={setlists}
           localSongs={songs}
           onViewExisting={(existing) => { setIncomingSharedSetlist(null); openSetlistManager(existing) }}
@@ -1994,7 +2002,7 @@ function LibraryApp() {
             setQueueMode('setlist')
             openStage()
           }}
-          onClose={() => setIncomingSharedSetlist(null)}
+          onClose={() => { cloudShare.clearPending(); setIncomingSharedSetlist(null) }}
         />
       )}
 

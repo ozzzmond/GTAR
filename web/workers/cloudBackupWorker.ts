@@ -11,10 +11,11 @@
  * answers 503 DISABLED.
  */
 
-interface R2ObjectLike { key: string; size: number; uploaded: Date; customMetadata?: Record<string, string> }
+interface R2ObjectLike { key: string; size: number; uploaded: Date; etag?: string; customMetadata?: Record<string, string> }
 interface R2BodyLike extends R2ObjectLike { arrayBuffer(): Promise<ArrayBuffer> }
 interface R2BucketLike {
-  put(key: string, value: ArrayBuffer, options?: { customMetadata?: Record<string, string> }): Promise<unknown>
+  /** With onlyIf, R2 returns null when the condition fails and nothing is written. */
+  put(key: string, value: ArrayBuffer | string, options?: { customMetadata?: Record<string, string>; onlyIf?: { etagMatches?: string } }): Promise<unknown>
   get(key: string): Promise<R2BodyLike | null>
   list(options: { prefix: string; cursor?: string; limit?: number }): Promise<{ objects: R2ObjectLike[]; truncated: boolean; cursor?: string }>
   delete(keys: string | string[]): Promise<void>
@@ -103,6 +104,8 @@ export async function handleCloudBackup(request: Request, env: CloudBackupEnv, n
   if (request.method !== 'GET' && origin === null) return reply({ error: 'DENIED' }, 403)
   if (request.headers.get('Sec-Fetch-Site') === 'cross-site') return reply({ error: 'DENIED' }, 403)
 
+  if (path === '/shares' || path.startsWith('/shares/')) return handleShares(request, bucket, path, now)
+
   const vault = request.headers.get('X-GTAR-Vault') ?? ''
   if (!VAULT.test(vault)) return reply({ error: 'INVALID_REQUEST' }, 400)
   const base = `v/${vault}`
@@ -136,6 +139,106 @@ export async function handleCloudBackup(request: Request, env: CloudBackupEnv, n
       return binary(await object.arrayBuffer(), match[1])
     }
     return reply({ error: 'INVALID_REQUEST' }, 400)
+  } catch {
+    return reply({ error: 'UNAVAILABLE' }, 503)
+  }
+}
+
+// #690 Cloud setlist sharing. A share is a numbered list of immutable, encrypted revisions of one
+// setlist. The share id and the read key travel in the link (the key only in the URL fragment, so it
+// never reaches a server); the Worker sees ciphertext. Publishing, updating and revoking need the
+// publisher's write token, which the Worker keeps only as a SHA-256 hash.
+//   s/<id>/meta           JSON: token hash, latest revision, revisions, revoked flag
+//   s/<id>/r/<n>-<rand>   ciphertext of revision n (unique key: never overwritten)
+export const MAX_SHARE_BYTES = 5 * 1024 * 1024
+export const MAX_SHARE_REVISIONS = 50
+const SHARE_ID = /^[0-9a-f]{32}$/
+const TOKEN = /^[0-9a-f]{64}$/
+interface ShareRevision { n: number; key: string; createdAt: string; size: number }
+interface ShareMeta { tokenHash: string; latest: number; latestHash: string; revoked: boolean; revisions: ShareRevision[] }
+
+const sha256 = async (text: string) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)))]
+  .map(b => b.toString(16).padStart(2, '0')).join('')
+const randomHex = (bytes: number) => [...crypto.getRandomValues(new Uint8Array(bytes))].map(b => b.toString(16).padStart(2, '0')).join('')
+const publicMeta = (id: string, meta: ShareMeta) => ({
+  id, latest: meta.latest, revoked: meta.revoked,
+  revisions: meta.revisions.map(r => ({ n: r.n, createdAt: r.createdAt, size: r.size })).reverse(),
+})
+
+async function readMeta(bucket: R2BucketLike, id: string): Promise<{ meta: ShareMeta; etag?: string } | null> {
+  const object = await bucket.get(`s/${id}/meta`)
+  if (!object) return null
+  return { meta: JSON.parse(new TextDecoder().decode(await object.arrayBuffer())) as ShareMeta, etag: object.etag }
+}
+
+async function handleShares(request: Request, bucket: R2BucketLike, path: string, now: () => number): Promise<Response> {
+  const match = /^\/shares\/([0-9a-f]{32})(?:\/(latest|r\/(\d{1,6})))?$/.exec(path)
+  if (!match || !SHARE_ID.test(match[1])) return reply({ error: 'INVALID_REQUEST' }, 400)
+  const id = match[1]
+  const sub = match[2]
+  try {
+    const found = await readMeta(bucket, id)
+    // Anyone with the link can read: the content is encrypted with a key only the link carries.
+    if (request.method === 'GET') {
+      if (!found) return reply({ error: 'NOT_FOUND' }, 404)
+      if (found.meta.revoked) return reply({ error: 'REVOKED' }, 410)
+      if (!sub) return reply(publicMeta(id, found.meta))
+      const n = sub === 'latest' ? found.meta.latest : Number(match[3])
+      const revision = found.meta.revisions.find(r => r.n === n)
+      if (!revision) return reply({ error: 'NOT_FOUND' }, 404)
+      const object = await bucket.get(revision.key)
+      if (!object) return reply({ error: 'NOT_FOUND' }, 404)
+      return new Response(await object.arrayBuffer(), { headers: {
+        'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store', 'X-GTAR-Revision': String(n),
+      } })
+    }
+
+    if (sub) return reply({ error: 'INVALID_REQUEST' }, 400)
+    const token = request.headers.get('X-GTAR-Share-Token') ?? ''
+    if (!TOKEN.test(token)) return reply({ error: 'INVALID_REQUEST' }, 400)
+    const tokenHash = await sha256(token)
+    if (found && found.meta.tokenHash !== tokenHash) return reply({ error: 'DENIED' }, 403)
+
+    if (request.method === 'DELETE') {
+      if (!found) return reply({ error: 'NOT_FOUND' }, 404)
+      // Revoked links stop working at once; the encrypted revisions are deleted.
+      const revoked: ShareMeta = { ...found.meta, revoked: true, revisions: [] }
+      await bucket.put(`s/${id}/meta`, JSON.stringify(revoked))
+      const keys = found.meta.revisions.map(r => r.key)
+      if (keys.length) await bucket.delete(keys)
+      return reply({ revoked: true })
+    }
+
+    if (request.method !== 'PUT') return reply({ error: 'INVALID_REQUEST' }, 400)
+    if (found?.meta.revoked) return reply({ error: 'REVOKED' }, 410)
+    const base = Number(request.headers.get('X-GTAR-Base-Revision') ?? 'NaN')
+    const contentHash = request.headers.get('X-GTAR-Content-Hash') ?? ''
+    if (!Number.isInteger(base) || base < 0 || !TOKEN.test(contentHash)) return reply({ error: 'INVALID_REQUEST' }, 400)
+    const latest = found?.meta.latest ?? 0
+    // Publishing is based on the revision the publisher last saw; anything newer is a collision.
+    if (base !== latest) return reply({ error: 'CONFLICT', latest }, 409)
+    if (found && found.meta.latestHash === contentHash) return reply({ id, revision: latest, unchanged: true })
+    const declared = Number(request.headers.get('Content-Length') ?? '0')
+    if (declared > MAX_SHARE_BYTES) return reply({ error: 'TOO_LARGE_OR_EMPTY', maxBytes: MAX_SHARE_BYTES }, 413)
+    const data = await request.arrayBuffer()
+    if (!data.byteLength || data.byteLength > MAX_SHARE_BYTES) return reply({ error: 'TOO_LARGE_OR_EMPTY', maxBytes: MAX_SHARE_BYTES }, 413)
+
+    const n = latest + 1
+    const key = `s/${id}/r/${n}-${randomHex(4)}`
+    await bucket.put(key, data)
+    const revisions = [...(found?.meta.revisions ?? []), { n, key, createdAt: new Date(now()).toISOString(), size: data.byteLength }]
+    const dropped = revisions.slice(0, Math.max(0, revisions.length - MAX_SHARE_REVISIONS))
+    const meta: ShareMeta = { tokenHash, latest: n, latestHash: contentHash, revoked: false, revisions: revisions.slice(dropped.length) }
+    // The meta write is the commit point: it only succeeds if nobody published since we read it.
+    const committed = await bucket.put(`s/${id}/meta`, JSON.stringify(meta), found?.etag ? { onlyIf: { etagMatches: found.etag } } : undefined)
+    // A first publish has no etag to compare, so it reads back: whoever's revision is listed won.
+    const current = committed === null || !found ? await readMeta(bucket, id) : null
+    if (committed === null || (!found && !current?.meta.revisions.some(r => r.key === key))) {
+      await bucket.delete(key)
+      return reply({ error: 'CONFLICT', latest: current?.meta.latest ?? latest }, 409)
+    }
+    if (dropped.length) await bucket.delete(dropped.map(r => r.key))
+    return reply({ id, revision: n, unchanged: false })
   } catch {
     return reply({ error: 'UNAVAILABLE' }, 503)
   }
