@@ -3,6 +3,7 @@ import { useTagLibrary } from '../utils/tagLibraryContext'
 import type { TagColors } from '../utils/songTags'
 import type { SetlistFolder } from '../types/gtar'
 import { appLogger } from '../utils/logger'
+import { takeIncomingRestore } from '../utils/backupCenter'
 import { previewBackupImport, confirmImportAsNew } from '../utils/legacyImport'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Download, Copy, Share2, Upload } from 'lucide-react'
@@ -152,7 +153,26 @@ export const DeviceBackupCard: React.FC<DeviceBackupCardProps> = ({
   const [pendingRestore, setPendingRestore] = useState<{
     rawText: string
     parsed: ParsedBackupResult
+    /** #689: where the backup came from; a picked file when absent. */
+    sourceLabel?: string
   } | null>(null)
+  // #689: a backup handed over by Cloud Backup gets the same parse and preview as a picked file.
+  // Nothing changes until the user picks Merge or Replace in the preview.
+  useEffect(() => {
+    if (!isOpen) return
+    const timer = setTimeout(() => {
+      const incoming = takeIncomingRestore()
+      if (!incoming) return
+      const parsed = parseBackupJson(incoming.text, { mode: 'merge', existingSongs: libraryRef.current.songs })
+      if (!parsed.isValid) {
+        setFeedback({ type: 'error', message: `${incoming.sourceLabel} cannot be restored: ${parsed.error || 'invalid GTAR backup'}. Nothing was changed.` })
+        return
+      }
+      setFeedback(null)
+      setPendingRestore({ rawText: incoming.text, parsed, sourceLabel: incoming.sourceLabel })
+    }, 0)
+    return () => clearTimeout(timer)
+  }, [isOpen])
   // The center unmounts this card when it closes, so every opening starts without a pending file or result.
   const [isRestoring, setIsRestoring] = useState(false)
   const busyCallback = useRef(onBusyChange)
@@ -526,7 +546,7 @@ export const DeviceBackupCard: React.FC<DeviceBackupCardProps> = ({
 
       {pendingRestore && parsedPending ? (
         <RestorePreview
-          sourceLabel="Backup file"
+          sourceLabel={pendingRestore.sourceLabel ?? 'Backup file'}
           device={{ songs: allSongs, setlists }}
           backup={{ songs: parsedPending.songs, setlists: parsedPending.setlists }}
           provenance={{ appVersion: parsedPending.metadata?.version, schemaVersion: parsedPending.metadata?.schemaVersion, createdAt: parsedPending.metadata?.exportedAt }}

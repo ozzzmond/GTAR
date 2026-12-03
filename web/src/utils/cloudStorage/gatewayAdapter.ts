@@ -1,8 +1,18 @@
-import type { CloudStatus, CloudStorageAdapter } from './adapter'
+import { CloudStorageError, type CloudBackupEntry, type CloudStatus, type CloudStorageAdapter } from './adapter'
 
 export const CLOUD_BACKUP_API = '/cloudbackup-api'
 
 type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
+
+const BACKUP_ID = /^(latest|[0-9a-z]{9}-[0-9a-f]{8})$/
+
+async function errorCode(response: Response): Promise<string> {
+  try {
+    const body = await response.json() as { error?: unknown }
+    if (typeof body?.error === 'string') return body.error
+  } catch { /* non-JSON answer */ }
+  return `HTTP_${response.status}`
+}
 
 /**
  * GTAR Worker gateway adapter (owner decision 2026-12-03: GTAR Worker + private R2 bucket).
@@ -10,21 +20,60 @@ type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
  * Only loaded through a dynamic import after the user turns Cloud Backup on.
  */
 export function createGatewayAdapter(fetchImpl: FetchLike = (input, init) => fetch(input, init)): CloudStorageAdapter {
+  const call = async (path: string, init: RequestInit): Promise<Response> => {
+    try {
+      // same-origin: Cloudflare Access (DEV and previews) needs its cookie to let the request through.
+      // The Pages function drops Cookie before the Worker, which refuses any request that still has one.
+      return await fetchImpl(`${CLOUD_BACKUP_API}${path}`, { cache: 'no-store', credentials: 'same-origin', ...init })
+    } catch {
+      throw new CloudStorageError('NETWORK')
+    }
+  }
+  const vaultHeaders = (vaultId: string, extra: Record<string, string> = {}) => ({ 'X-GTAR-Vault': vaultId, ...extra })
+
   return {
     id: 'gtar-gateway',
     async status(): Promise<CloudStatus> {
       let response: Response
       try {
-        response = await fetchImpl(`${CLOUD_BACKUP_API}/status`, { method: 'GET', headers: { Accept: 'application/json' }, cache: 'no-store' })
-      } catch {
-        return { state: 'UNAVAILABLE', reason: 'NETWORK' }
+        response = await fetchImpl(`${CLOUD_BACKUP_API}/status`, { cache: 'no-store', credentials: 'same-origin', method: 'GET', headers: { Accept: 'application/json' } })
+      } catch (error) {
+        // A sign-in redirect to another site (Cloudflare Access) also lands here as a TypeError.
+        return { state: 'UNAVAILABLE', reason: `NETWORK:${error instanceof Error ? error.name : 'unknown'}` }
       }
       let body: unknown = null
       try { body = await response.json() } catch { /* non-JSON answer is handled below */ }
       const error = body && typeof body === 'object' ? (body as { error?: unknown }).error : undefined
       if (response.status === 503 && error === 'DISABLED') return { state: 'DISABLED' }
       if (response.ok && body && typeof body === 'object' && (body as { ready?: unknown }).ready === true) return { state: 'READY' }
-      return { state: 'UNAVAILABLE', reason: `HTTP_${response.status}` }
+      const type = (response.headers.get('Content-Type') ?? 'none').split(';')[0]
+      return { state: 'UNAVAILABLE', reason: `HTTP_${response.status}${response.redirected ? ':REDIRECTED' : ''}:${type}` }
+    },
+    async upload(vaultId, data) {
+      const response = await call('/backups', {
+        method: 'PUT',
+        headers: vaultHeaders(vaultId, { 'Content-Type': 'application/octet-stream' }),
+        body: data as BodyInit,
+      })
+      if (!response.ok) throw new CloudStorageError(await errorCode(response))
+      const body = await response.json() as { id?: unknown; size?: unknown }
+      if (typeof body.id !== 'string' || typeof body.size !== 'number') throw new CloudStorageError('INVALID_RESPONSE')
+      return { id: body.id, size: body.size }
+    },
+    async list(vaultId) {
+      const response = await call('/backups', { method: 'GET', headers: vaultHeaders(vaultId, { Accept: 'application/json' }) })
+      if (!response.ok) throw new CloudStorageError(await errorCode(response))
+      const body = await response.json() as { backups?: unknown }
+      if (!Array.isArray(body.backups)) throw new CloudStorageError('INVALID_RESPONSE')
+      return body.backups.filter((b): b is CloudBackupEntry =>
+        !!b && typeof b.id === 'string' && typeof b.createdAt === 'string' && typeof b.size === 'number')
+    },
+    async download(vaultId, backupId) {
+      if (!BACKUP_ID.test(backupId)) throw new CloudStorageError('INVALID_REQUEST')
+      const response = await call(`/backups/${backupId}`, { method: 'GET', headers: vaultHeaders(vaultId) })
+      if (response.status === 404) return null
+      if (!response.ok) throw new CloudStorageError(await errorCode(response))
+      return response.arrayBuffer()
     },
   }
 }

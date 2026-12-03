@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gtar-cloud-backup-dev",
+  "main": "workers/cloudBackupWorker.ts",
+  "compatibility_date": "2026-09-10",
+  "workers_dev": false,
+  "preview_urls": false,
+  "r2_buckets": [
+    { "binding": "CLOUDBACKUP_BUCKET", "bucket_name": "gtar-cloud-backup-dev" }
+  ],
+  "vars": {
+    "CLOUDBACKUP_MODE": "enabled",
+    "CLOUDBACKUP_ORIGIN": "https://dev.gtar-web.pages.dev,https://*.gtar-web.pages.dev",
+    "CLOUDBACKUP_HISTORY": "5"
+  }
+}

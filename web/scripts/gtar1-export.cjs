@@ -20,6 +20,8 @@ const DENY = [
   'web/wrangler.stage-cast2-dev.jsonc', 'web/wrangler.stage-cast2-prod.jsonc', 'web/wrangler.stage-cast2-gtar1-prod.jsonc',
   'web/wrangler.band-sync-dev.jsonc', 'web/wrangler.band-sync-prod.jsonc', 'web/wrangler.band-sync-gtar1-prod.jsonc',
   'web/workers/bandSyncBackend.ts', 'web/workers/bandSyncWorker.ts',
+  // #689 Cloud Backup is GTAR DEV only: GTAR1 gets no cloud function, Worker or config.
+  'web/wrangler.cloud-backup-dev.jsonc', 'web/workers/cloudBackupWorker.ts', 'web/functions/cloudbackup-api/',
   'web/BAND_SYNC_P1.md', // Internal deployment notes name GTAR's worker.
   'web/scripts/gtar1-export.cjs', // Owner-only exporter carries GTAR identifier guards.
 
