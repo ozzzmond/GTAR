@@ -394,8 +394,10 @@ export default defineConfig(({ mode }) => {
     ? { GTAR_BUILD_MODE: mode }
     : { ...process.env, GTAR_BUILD_MODE: mode })
   const isProd = process.env.CF_PAGES_BRANCH === 'main' || Boolean(releaseIdentity)
-  // #689: Cloud Backup ships in DEV, preview and local builds only; never in main/release (PROD, GTAR1).
-  const isCloudBackupBuild = !isProd
+  // #689/#716: Cloud Backup ships in every build (switch default off). Each deployment reaches only
+  // its own Worker through its Pages binding; unbound deployments answer DISABLED. GTAR1 Demo is
+  // excluded in cloudBackupSettings.ts. VITE_CLOUD_BACKUP=false removes it from a build.
+  const isCloudBackupBuild = process.env.VITE_CLOUD_BACKUP !== 'false'
   const isStageCast2Enabled = process.env.VITE_STAGE_CAST2 === 'false'
     ? false
     : (isProd || isDev || Boolean(devIdentity) || process.env.CF_PAGES_BRANCH === 'dev' || process.env.VITE_STAGE_CAST2 === 'true')

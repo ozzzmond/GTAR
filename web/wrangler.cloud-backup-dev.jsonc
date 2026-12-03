@@ -8,6 +8,9 @@
   "r2_buckets": [
     { "binding": "CLOUDBACKUP_BUCKET", "bucket_name": "gtar-cloud-backup-dev" }
   ],
+  "ratelimits": [
+    { "name": "CLOUDBACKUP_LIMITER", "namespace_id": "7161", "simple": { "limit": 60, "period": 60 } }
+  ],
   "vars": {
     "CLOUDBACKUP_MODE": "enabled",
     "CLOUDBACKUP_ORIGIN": "https://dev.gtar-web.pages.dev,https://*.gtar-web.pages.dev",

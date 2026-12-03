@@ -19,7 +19,10 @@
   ],
   "env": {
     "production": {
-      "services": [{ "binding": "BANDSYNC_WORKER", "service": "gtar-band-sync-prod" }],
+      "services": [
+        { "binding": "BANDSYNC_WORKER", "service": "gtar-band-sync-prod" },
+        { "binding": "CLOUDBACKUP_WORKER", "service": "gtar-cloud-backup-prod" }
+      ],
       "compatibility_flags": [
         "nodejs_compat"
       ],

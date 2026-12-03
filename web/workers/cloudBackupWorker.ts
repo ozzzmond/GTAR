@@ -8,7 +8,9 @@
  * Layout per vault: v/<vault>/h/<backupId> (bounded history) and v/<vault>/latest (copy of the newest).
  * The newest copy is replaced only after its history object is stored, so a failed upload keeps the
  * last known-good backup. Without CLOUDBACKUP_MODE=enabled, a bucket and an origin, every request
- * answers 503 DISABLED.
+ * answers 503 DISABLED. One Worker and bucket per environment (#716): gtar-cloud-backup-dev (DEV and
+ * previews), gtar-cloud-backup-prod (GTAR PROD), gtar1-cloud-backup-prod (GTAR1 Production, GTAR1
+ * Cloudflare account). GTAR1 Demo has none.
  */
 
 interface R2ObjectLike { key: string; size: number; uploaded: Date; etag?: string; customMetadata?: Record<string, string> }
@@ -25,6 +27,8 @@ export interface CloudBackupEnv {
   CLOUDBACKUP_ORIGIN?: string
   CLOUDBACKUP_HISTORY?: string
   CLOUDBACKUP_BUCKET?: R2BucketLike
+  /** #716: Workers rate limiting binding, keyed per client IP. Absent means no limit (local tests). */
+  CLOUDBACKUP_LIMITER?: { limit(options: { key: string }): Promise<{ success: boolean }> }
 }
 
 export const MAX_BACKUP_BYTES = 25 * 1024 * 1024
@@ -98,6 +102,15 @@ export async function handleCloudBackup(request: Request, env: CloudBackupEnv, n
   // /status only says whether the service is set up; it touches no vault.
   const path = url.pathname
   if (path === '/status' && request.method === 'GET') return reply({ ready: true })
+  // #716: PROD is public, so every vault and share call is limited per client IP. The Pages gateway
+  // forwards CF-Connecting-IP; anything without it shares one bucket and is limited together.
+  if (env.CLOUDBACKUP_LIMITER) {
+    const key = request.headers.get('CF-Connecting-IP') || 'unknown'
+    const { success } = await env.CLOUDBACKUP_LIMITER.limit({ key })
+    if (!success) return new Response(JSON.stringify({ error: 'RATE_LIMITED' }), { status: 429, headers: {
+      'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Retry-After': '60',
+    } })
+  }
   // Browsers omit Origin on same-origin GETs, so only a present, foreign Origin is refused here; the
   // vault id (derived from the recovery code) is what grants access, and a PUT always carries Origin.
   if (origin !== null && !originAllowed(origin, env.CLOUDBACKUP_ORIGIN)) return reply({ error: 'DENIED' }, 403)

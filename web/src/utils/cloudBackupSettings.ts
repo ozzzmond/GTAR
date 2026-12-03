@@ -4,13 +4,16 @@ declare const __GTAR_CLOUD_BACKUP_BUILD__: boolean | undefined
 
 /**
  * #689 Cloud Backup gate. Two layers keep cloud work out of builds that must not have it:
- * - Build gate: only DEV/preview/local builds define __GTAR_CLOUD_BACKUP_BUILD__ as true.
- *   PROD (main/release) and GTAR1 builds get false, so the row is not rendered and no cloud
- *   module is ever imported there, whatever is stored on the device.
+ * - Build gate: __GTAR_CLOUD_BACKUP_BUILD__ (#716: on for DEV, previews, GTAR PROD and GTAR1
+ *   Production; a build can opt out with VITE_CLOUD_BACKUP=false). The GTAR1 Demo build is never
+ *   enabled: it shows a cosmetic "Not set up" row instead and never loads a cloud module.
  * - User switch: off by default. While off, no cloud request, timer or module load happens.
+ * Where a deployment has no Worker binding the gateway answers DISABLED ("Not set up").
  * Turning the switch off keeps stored cloud settings; forgetting them is a separate action.
  */
-export const cloudBackupBuildEnabled: boolean = import.meta.env?.VITE_GTAR1_RELEASE === '1'
+export const cloudBackupDemoPlaceholder: boolean = import.meta.env?.VITE_GTAR1_DEMO === '1'
+
+export const cloudBackupBuildEnabled: boolean = cloudBackupDemoPlaceholder
   ? false
   : typeof __GTAR_CLOUD_BACKUP_BUILD__ !== 'undefined' && Boolean(__GTAR_CLOUD_BACKUP_BUILD__)
 

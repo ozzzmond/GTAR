@@ -1,0 +1,19 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "gtar1-cloud-backup-prod",
+  "main": "workers/cloudBackupWorker.ts",
+  "compatibility_date": "2026-09-10",
+  "workers_dev": false,
+  "preview_urls": false,
+  "r2_buckets": [
+    { "binding": "CLOUDBACKUP_BUCKET", "bucket_name": "gtar1-cloud-backup-prod" }
+  ],
+  "ratelimits": [
+    { "name": "CLOUDBACKUP_LIMITER", "namespace_id": "7163", "simple": { "limit": 60, "period": 60 } }
+  ],
+  "vars": {
+    "CLOUDBACKUP_MODE": "enabled",
+    "CLOUDBACKUP_ORIGIN": "https://gtar1.pages.dev",
+    "CLOUDBACKUP_HISTORY": "5"
+  }
+}

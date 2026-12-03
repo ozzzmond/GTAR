@@ -20,8 +20,10 @@ const DENY = [
   'web/wrangler.stage-cast2-dev.jsonc', 'web/wrangler.stage-cast2-prod.jsonc', 'web/wrangler.stage-cast2-gtar1-prod.jsonc',
   'web/wrangler.band-sync-dev.jsonc', 'web/wrangler.band-sync-prod.jsonc', 'web/wrangler.band-sync-gtar1-prod.jsonc',
   'web/workers/bandSyncBackend.ts', 'web/workers/bandSyncWorker.ts',
-  // #689 Cloud Backup is GTAR DEV only: GTAR1 gets no cloud function, Worker or config.
-  'web/wrangler.cloud-backup-dev.jsonc', 'web/workers/cloudBackupWorker.ts', 'web/functions/cloudbackup-api/',
+  // #689/#716 Cloud Backup: GTAR1 gets the Pages gateway function (503 DISABLED where unbound) but no
+  // Worker source or config; gtar1-cloud-backup-prod is deployed from the GTAR checkout like Band Sync.
+  'web/wrangler.cloud-backup-dev.jsonc', 'web/wrangler.cloud-backup-prod.jsonc', 'web/wrangler.cloud-backup-gtar1-prod.jsonc',
+  'web/workers/cloudBackupWorker.ts',
   'web/BAND_SYNC_P1.md', // Internal deployment notes name GTAR's worker.
   'web/scripts/gtar1-export.cjs', // Owner-only exporter carries GTAR identifier guards.
 
@@ -220,9 +222,12 @@ function patchWrangler(text, ids) {
         return { ...db, database_name: rename[0], database_id: ids[rename[1]] }
       })
     }
-    // Only GTAR1 Production binds Band Sync and Stage Cast 2, to GTAR1's own same-account Workers. Demo (preview) and root stay unbound => 503 DISABLED.
+    // Only GTAR1 Production binds Band Sync, Stage Cast 2 and Cloud Backup (#716), to GTAR1's own same-account Workers. Demo (preview) and root stay unbound => 503 DISABLED.
     if (envName === 'production') {
-      node.services = [{ binding: 'BANDSYNC_WORKER', service: 'gtar1-band-sync-prod' }]
+      node.services = [
+        { binding: 'BANDSYNC_WORKER', service: 'gtar1-band-sync-prod' },
+        { binding: 'CLOUDBACKUP_WORKER', service: 'gtar1-cloud-backup-prod' },
+      ]
       node.durable_objects = {
         bindings: [{ name: 'CAST2_HUB', class_name: 'StageCast2Hub', script_name: 'gtar1-stage-cast2-prod' }],
       }
@@ -247,7 +252,7 @@ function patchWrangler(text, ids) {
   fix(json, 'root')
   for (const [envName, env] of Object.entries(json.env || {})) fix(env, envName)
   const out = JSON.stringify(json, null, 2) + '\n'
-  for (const bad of [...sourceIds, 'gtar-db-', 'gtar-stage-cast2', 'gtar-web', 'gtar-band-sync']) {
+  for (const bad of [...sourceIds, 'gtar-db-', 'gtar-stage-cast2', 'gtar-web', 'gtar-band-sync', 'gtar-cloud-backup']) {
     if (bad && out.includes(bad)) throw new Error(`GTAR identifier ${bad} still present in wrangler.jsonc`)
   }
   return out
