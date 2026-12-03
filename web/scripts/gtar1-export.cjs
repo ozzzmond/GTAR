@@ -40,8 +40,8 @@ const VITE_SHIM = [
   'const gtar1IsDemo = process.env.CF_PAGES_BRANCH === \'demo\'',
   'const gtar1OnlineProvidersDisabled = process.env.CF_PAGES_BRANCH !== \'main\'',
   'type Gtar1DevIdentity = { tag?: string; version?: string; tagStatus?: string; shortSha?: string; deploymentId?: string } | null',
-  'const resolveDevIdentity = (..._args: unknown[]): Gtar1DevIdentity => null',
-  'const getCommittedDevVersion = (..._args: unknown[]): string => gtar1Release.version',
+  'const resolveDevIdentity = (..._args: unknown[]): Gtar1DevIdentity => { void _args; return null }',
+  'const getCommittedDevVersion = (..._args: unknown[]): string => { void _args; return gtar1Release.version }',
 ].join('\n')
 
 function mapSourceTag(tag) {
@@ -129,7 +129,8 @@ function demoSeedModule(dir = DEMO_SEED_DIR) {
 
 // Demo reset (#417): runs before the app opens its library, only in the demo build.
 const MAIN_APP_IMPORT = "const App = lazy(() => import('./App.tsx'))"
-const MAIN_APP_GATED = "import { gtar1DemoReady } from './data/gtar1DemoReset'\nconst App = lazy(async () => { await gtar1DemoReady; return import('./App.tsx') })"
+const MAIN_DEMO_IMPORT = "import { gtar1DemoReady } from './data/gtar1DemoReset'"
+const MAIN_APP_GATED = "const App = lazy(async () => { await gtar1DemoReady; return import('./App.tsx') })"
 
 function demoResetModule(dir = DEMO_SEED_DIR) {
   const hash = crypto.createHash('sha256')
@@ -139,7 +140,17 @@ function demoResetModule(dir = DEMO_SEED_DIR) {
 
 function patchMainDemoReset(source) {
   once('main.tsx', source, MAIN_APP_IMPORT)
-  return source.replace(MAIN_APP_IMPORT, MAIN_APP_GATED)
+  const idx = source.indexOf(MAIN_APP_IMPORT)
+  const commentBlock = source.slice(0, idx).match(/(?:[ \t]*\/\/[^\r\n]*\r?\n)+$/)?.[0] || ''
+  const insertAt = idx - commentBlock.length
+  const eol = commentBlock.includes('\r\n') || source.includes('\r\n') ? '\r\n' : '\n'
+  return (
+    source.slice(0, insertAt) +
+    MAIN_DEMO_IMPORT + eol +
+    commentBlock +
+    MAIN_APP_GATED +
+    source.slice(idx + MAIN_APP_IMPORT.length)
+  )
 }
 
 function patchDefaultLibrary(source) {

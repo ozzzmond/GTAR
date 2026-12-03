@@ -29,6 +29,8 @@ test('GTAR build identity is replaced by a GTAR1 shim that never reads .github o
   assert.ok(!out.includes('createRequire'))
   assert.ok(out.includes('gtar1-release.json'))
   assert.ok(out.includes("env.CF_PAGES_BRANCH === 'main'"), 'only main carries a release identity')
+  assert.ok(out.includes('const resolveDevIdentity = (..._args: unknown[]): Gtar1DevIdentity => { void _args; return null }'))
+  assert.ok(out.includes('const getCommittedDevVersion = (..._args: unknown[]): string => { void _args; return gtar1Release.version }'))
   assert.throws(() => E.patchViteConfig('// unrelated'), /needs review/)
 })
 
@@ -167,6 +169,13 @@ test('demo reset module is generated with a seed-content version and is wired on
   const out = E.patchMainDemoReset(main)
   assert.ok(out.includes('await gtar1DemoReady') && out.includes("from './data/gtar1DemoReset'"))
   assert.throws(() => E.patchMainDemoReset('nothing'), /needs review/)
+
+  const realMain = fs.readFileSync(path.join(__dirname, '../src/main.tsx'), 'utf8')
+  const patchedMain = E.patchMainDemoReset(realMain)
+  assert.match(
+    patchedMain,
+    /import \{ gtar1DemoReady \} from '\.\/data\/gtar1DemoReset'\r?\n\/\/ Root bootstrap[^\r\n]*\r?\n\/\/ eslint-disable-next-line react-refresh\/only-export-components[^\r\n]*\r?\nconst App = lazy\(async \(\) => \{ await gtar1DemoReady; return import\('\.\/App\.tsx'\) \}\)/,
+  )
 })
 
 test('Band Sync wiring is stripped from root and every environment and leaks fail closed', () => {
