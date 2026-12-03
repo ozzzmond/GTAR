@@ -25,7 +25,7 @@ const PILLS: Record<View, [label: string, tone: string]> = {
 /**
  * #689 foundation: Cloud Backup row in Advanced Tools. Off by default. The gateway adapter is only
  * imported after the switch is on, and the one status request runs only then.
- * Rendered by Header only when the build gate allows it (never in PROD or GTAR1 builds).
+ * Rendered by Header only when the build gate allows it (never in the GTAR1 Demo build).
  */
 export const CloudBackupRow: React.FC<{ rowClass: string; onOpenDialog?: () => void }> = ({ rowClass, onOpenDialog }) => {
   const enabled = useCloudBackupEnabled()
@@ -80,3 +80,37 @@ export const CloudBackupRow: React.FC<{ rowClass: string; onOpenDialog?: () => v
     </div>
   )
 }
+
+/**
+ * #716 GTAR1 Demo: cosmetic row only. The Demo has no cloud backend, ever. The switch is disabled
+ * and stays off; nothing here reads settings, imports cloud code or makes a request.
+ */
+export const CloudBackupPlaceholderRow: React.FC<{ rowClass: string }> = ({ rowClass }) => (
+  <div data-testid="cloud-backup-row" className="mb-2 last:mb-0">
+    <div className={`${launcherRow(rowClass)} justify-between`}>
+      <div className={launcherButton.replace('cursor-pointer', 'cursor-default')}>
+        <CloudUpload className={launcherIcon} aria-hidden="true" />
+        <div className="flex flex-1 min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span>Cloud Backup</span>
+          <span data-testid="cloud-backup-pill" className={`shrink-0 whitespace-nowrap text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border ${grey}`}>
+            Not set up
+          </span>
+        </div>
+        <span className="sr-only">Not available in the demo</span>
+      </div>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={false}
+        aria-label="Cloud Backup (not available in the demo)"
+        data-testid="settings-cloud-backup"
+        disabled
+        className={`${launcherSwitch.replace('cursor-pointer', 'cursor-not-allowed')} rounded-full opacity-50`}
+      >
+        <span className="block w-11 h-6 rounded-full relative p-0.5 border bg-app-button border-app-border">
+          <span className="block w-5 h-5 rounded-full bg-white translate-x-0" />
+        </span>
+      </button>
+    </div>
+  </div>
+)

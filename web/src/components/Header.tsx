@@ -61,10 +61,10 @@ import { DebugLogsModal } from './DebugLogsModal'
 import { OnlineSourcesDialog, OnlineSourcesRow } from './OnlineSourcesRow'
 import { StageToolRows } from './StageToolRows'
 import { TvSyncRow } from './TvSyncRow'
-import { CloudBackupRow } from './CloudBackupRow'
+import { CloudBackupPlaceholderRow, CloudBackupRow } from './CloudBackupRow'
 // #689: the dialog and its cloud code load only when opened.
 const CloudBackupDialog = React.lazy(() => import('./CloudBackupDialog'))
-import { cloudBackupBuildEnabled } from '../utils/cloudBackupSettings'
+import { cloudBackupBuildEnabled, cloudBackupDemoPlaceholder } from '../utils/cloudBackupSettings'
 import { TvPresentationModal } from './TvPresentationModal'
 import { MidiRow } from '../midi/MidiRow'
 import { MidiDialog } from '../midi/MidiDialog'
@@ -412,8 +412,9 @@ export const Header: React.FC<HeaderProps> = ({
       {/* TV Sync: in Advanced Tools with explicit on/off switch (#574) */}
       <TvSyncRow rowClass={popoverItem} onOpenDialog={() => openAdvancedToolsDialog('tv-sync')} />
 
-      {/* Cloud Backup: off by default; DEV builds only until the owner approves PROD (#689) */}
+      {/* Cloud Backup: off by default (#689). GTAR1 Demo shows an inert "Not set up" row with no cloud code (#716). */}
       {cloudBackupBuildEnabled && <CloudBackupRow rowClass={popoverItem} onOpenDialog={() => openAdvancedToolsDialog('cloud-backup')} />}
+      {cloudBackupDemoPlaceholder && <CloudBackupPlaceholderRow rowClass={popoverItem} />}
 
       {/* MIDI: off by default; the row opens its app-level dialog (#536) */}
       <MidiRow rowClass={popoverItem} onOpenDialog={() => openAdvancedToolsDialog('midi')} />

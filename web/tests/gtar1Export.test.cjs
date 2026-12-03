@@ -184,7 +184,7 @@ test('Band Sync wiring is stripped from root and every environment and leaks fai
   const source = { ...node(), env: { preview: node(), production: node(), custom: node() } }
   const out = JSON.parse(E.patchWrangler(JSON.stringify(source), ids))
   for (const n of [out, out.env.preview, out.env.custom]) assert.ok(!Object.hasOwn(n, 'services'))
-  assert.deepEqual(out.env.production.services, [{ binding: 'BANDSYNC_WORKER', service: 'gtar1-band-sync-prod' }])
+  assert.deepEqual(out.env.production.services, [{ binding: 'BANDSYNC_WORKER', service: 'gtar1-band-sync-prod' }, { binding: 'CLOUDBACKUP_WORKER', service: 'gtar1-cloud-backup-prod' }])
   assert.throws(() => E.patchWrangler(JSON.stringify({ vars: { LEFTOVER: 'gtar-band-sync-dev' } }), ids), /GTAR identifier gtar-band-sync/)
 })
 
@@ -212,7 +212,7 @@ test('snapshot omits Band Sync deployment files and worker identifiers', () => {
     const config = fs.readFileSync(path.join(out, 'web/wrangler.jsonc'), 'utf8')
     assert.ok(!config.includes('gtar-band-sync'))
     const exported = JSON.parse(config)
-    assert.deepEqual(exported.env.production.services, [{ binding: 'BANDSYNC_WORKER', service: 'gtar1-band-sync-prod' }])
+    assert.deepEqual(exported.env.production.services, [{ binding: 'BANDSYNC_WORKER', service: 'gtar1-band-sync-prod' }, { binding: 'CLOUDBACKUP_WORKER', service: 'gtar1-cloud-backup-prod' }])
     assert.equal(exported.services, undefined); assert.equal(exported.env.preview.services, undefined)
   } finally { fs.rmSync(out, { recursive: true, force: true }) }
 })

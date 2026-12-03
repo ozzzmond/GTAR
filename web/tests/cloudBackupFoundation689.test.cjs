@@ -92,39 +92,14 @@ test('#689 cloud code is loaded only after the switch is on (no static import, n
   assert.deepEqual(offenders, [])
 })
 
-test('#689 build gate: main/release builds (PROD, GTAR1) never enable Cloud Backup', () => {
+test('#689/#716 build gate: every build ships the row (switch off) unless VITE_CLOUD_BACKUP=false; GTAR1 Demo never', () => {
   const vite = read('vite.config.ts')
-  assert.match(vite, /const isCloudBackupBuild = !isProd\n/)
+  assert.match(vite, /const isCloudBackupBuild = process\.env\.VITE_CLOUD_BACKUP !== 'false'\n/)
   assert.match(vite, /__GTAR_CLOUD_BACKUP_BUILD__: JSON\.stringify\(isCloudBackupBuild\),/)
   assert.match(vite, /navigateFallbackDenylist: \[[^\]]*\/\^\\\/cloudbackup-api\\\/\//, 'service worker must not answer the gateway with the app shell')
-  assert.match(read('src/utils/cloudBackupSettings.ts'), /VITE_GTAR1_RELEASE === '1'\n\s*\? false/)
-})
-
-test('#689 release safety: only GTAR DEV preview binds Cloud Backup; production, root and other Workers never do', () => {
-  const pages = JSON.parse(read('wrangler.jsonc'))
-  const cloud = node => JSON.stringify(node ?? null).match(/CLOUDBACKUP|cloud-backup|r2_buckets/gi) || []
-  assert.deepEqual(cloud({ ...pages, env: undefined }), [], 'root config must stay unbound')
-  assert.deepEqual(cloud(pages.env.production), [], 'PROD must not bind Cloud Backup until the owner approves')
-  assert.deepEqual(pages.env.preview.services.filter(s => s.binding === 'CLOUDBACKUP_WORKER'), [{ binding: 'CLOUDBACKUP_WORKER', service: 'gtar-cloud-backup-dev' }])
-  for (const [name, env] of Object.entries(pages.env)) if (name !== 'preview') assert.deepEqual(cloud(env), [], name)
-  for (const f of fs.readdirSync(web).filter(f => /^wrangler.*\.jsonc?$/.test(f) && f !== 'wrangler.jsonc' && f !== 'wrangler.cloud-backup-dev.jsonc')) {
-    assert.deepEqual(cloud(JSON.parse(read(f))), [], `${f} must not bind Cloud Backup`)
-  }
-  const dev = JSON.parse(read('wrangler.cloud-backup-dev.jsonc'))
-  assert.equal(dev.name, 'gtar-cloud-backup-dev')
-  assert.deepEqual(dev.r2_buckets, [{ binding: 'CLOUDBACKUP_BUCKET', bucket_name: 'gtar-cloud-backup-dev' }])
-  const { originAllowed } = require('../workers/cloudBackupWorker.ts')
-  assert.equal(originAllowed('https://gtar-web.pages.dev', dev.vars.CLOUDBACKUP_ORIGIN), false, 'PROD origin is never allowed')
-  assert.equal(originAllowed('https://dev.gtar-web.pages.dev', dev.vars.CLOUDBACKUP_ORIGIN), true)
-  assert.equal(dev.workers_dev, false, 'reachable only through the Pages service binding')
-})
-
-test('#689 GTAR1 export carries no Cloud Backup function, Worker or binding', () => {
-  const E = require('../scripts/gtar1-export.cjs')
-  for (const f of ['web/wrangler.cloud-backup-dev.jsonc', 'web/workers/cloudBackupWorker.ts', 'web/functions/cloudbackup-api/[[path]].ts']) assert.ok(E.isExcluded(f), f)
-  const ids = { prod: '11111111-1111-4111-8111-111111111111', dev: '22222222-2222-4222-8222-222222222222' }
-  const out = E.patchWrangler(read('wrangler.jsonc'), ids)
-  assert.doesNotMatch(out, /CLOUDBACKUP|cloud-backup/i)
+  const settingsSource = read('src/utils/cloudBackupSettings.ts')
+  assert.match(settingsSource, /cloudBackupDemoPlaceholder: boolean = import\.meta\.env\?\.VITE_GTAR1_DEMO === '1'\n/)
+  assert.match(settingsSource, /cloudBackupBuildEnabled: boolean = cloudBackupDemoPlaceholder\n\s*\? false/)
 })
 
 test('#689 recovery code is never part of a settings backup', () => {
