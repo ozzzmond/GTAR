@@ -87,7 +87,7 @@ export function StageCast2Panel({ receiver = false }: { receiver?: boolean }) {
       post: async (path, data) => {
         if (!cast2LocalEnabled) throw Error('DISABLED')
         const response = await fetch('/cast2-api' + path, {
-          method: 'POST', cache: 'no-store', credentials: 'omit',
+          method: 'POST', cache: 'no-store', credentials: 'same-origin',
           redirect: 'error', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(8000),
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data)
         })
