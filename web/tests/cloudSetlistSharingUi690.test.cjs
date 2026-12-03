@@ -78,7 +78,9 @@ const code = generateRecoveryCode()
 async function mountSharing(props = {}) {
   const root = createRoot(document.getElementById('root'))
   let closed = 0
-  await act(async () => { root.render(React.createElement(CloudSetlistSharing, { code, onClose: () => { closed++ }, ...props })) })
+  // Both tabs of the dialog at once: Share (publisher) and Received (links opened here).
+  const view = v => React.createElement(CloudSetlistSharing, { view: v, code, onClose: () => { closed++ }, ...props })
+  await act(async () => { root.render(React.createElement(React.Fragment, null, view('share'), view('received'))) })
   await settle()
   return { root, closed: () => closed }
 }
@@ -87,7 +89,7 @@ test('#690 publisher: publish, unchanged publish, copyable link, then a recipien
   localStorage.clear()
   persistLibrary({ songs, setlists: [sunday(['song-1'])] })
   let ui = await mountSharing()
-  assert.equal(byTestId('cloud-share-followed-empty').textContent.includes('appear here'), true)
+  assert.equal(byTestId('cloud-share-followed-empty').textContent.includes('show up here'), true)
   assert.deepEqual(requests, [], 'nothing is requested until a setlist is chosen')
   await choose(byTestId('cloud-share-setlist'), 'set-1')
   assert.equal(byTestId('cloud-share-state').textContent, 'Not shared yet.')

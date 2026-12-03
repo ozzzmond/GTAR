@@ -50,6 +50,8 @@ const describeChanges = (c: SetlistChanges | null) => {
 }
 
 interface CloudSetlistSharingProps {
+  /** Which tab of the Cloud Backup dialog: publishing ("share") or links opened here ("received"). */
+  view: 'share' | 'received'
   /** Recovery code: needed to publish (it derives the share keys). Not needed to receive. */
   code: string | null
   onClose: () => void
@@ -61,7 +63,7 @@ interface CloudSetlistSharingProps {
  * "Shared with me" to check for setlist updates by hand. Nothing here runs in the background or changes the
  * library: imports go through the existing shared setlist preview.
  */
-const CloudSetlistSharing: React.FC<CloudSetlistSharingProps> = ({ code, onClose }) => {
+const CloudSetlistSharing: React.FC<CloudSetlistSharingProps> = ({ view, code, onClose }) => {
   const setlists = useMemo<WebSetlist[]>(() => [...(readPersistedLibrary()?.setlists ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [])
   const [setlistId, setSetlistId] = useState('')
   const [current, setCurrent] = useState<Current | null>(null)
@@ -191,15 +193,15 @@ const CloudSetlistSharing: React.FC<CloudSetlistSharingProps> = ({ code, onClose
         </p>
       )}
 
-      {code && (
+      {view === 'share' && code && (
         <AppModalSection title="Share a setlist">
-          <p className="text-xs text-app-muted">Publish a setlist to a link for your team. Only the songs in that setlist are shared. Each changed publish becomes a new revision; people with the link choose when to update.</p>
+          <p className="text-xs text-app-muted">Only this setlist's songs are shared. Your team chooses when to update.</p>
           <select
             data-testid="cloud-share-setlist"
             aria-label="Setlist to share"
             value={setlistId}
             onChange={event => pickSetlist(event.target.value)}
-            className="w-full min-h-11 bg-app-base border border-app-border rounded-xl px-3 py-1.5 text-sm text-app-heading"
+            className="w-full min-h-11 bg-app-base border border-app-border rounded-xl px-3 py-2 text-sm text-app-heading"
           >
             <option value="">Choose a setlist…</option>
             {setlists.map(s => <option key={s.id} value={s.id}>{s.name} ({s.songs.length})</option>)}
@@ -228,13 +230,13 @@ const CloudSetlistSharing: React.FC<CloudSetlistSharingProps> = ({ code, onClose
                 <>
                   <div className="flex items-center gap-2">
                     <input readOnly data-testid="cloud-share-link" aria-label="Share link" value={current.link} onFocus={event => event.target.select()}
-                      className="flex-1 min-w-0 min-h-11 bg-app-base border border-app-border rounded-xl px-3 py-1.5 text-xs font-mono text-app-heading" />
+                      className="flex-1 min-w-0 min-h-11 bg-app-base border border-app-border rounded-xl px-3 py-2 text-xs font-mono text-app-heading" />
                     <button type="button" aria-label="Copy share link" className={secondaryButton}
                       onClick={() => { void navigator.clipboard?.writeText(current.link).then(() => setFeedback({ type: 'info', text: 'Link copied.' })).catch(() => {}) }}>
                       <Copy className="w-4 h-4" aria-hidden="true" />
                     </button>
                   </div>
-                  <ul data-testid="cloud-share-history" className="text-[11px] text-app-muted space-y-0.5">
+                  <ul data-testid="cloud-share-history" className="text-xs text-app-muted space-y-1">
                     {meta.revisions.slice(0, 5).map(r => <li key={r.n}>Revision {r.n}: {formatDate(r.createdAt)}</li>)}
                   </ul>
                   {confirmRevoke ? (
@@ -253,9 +255,10 @@ const CloudSetlistSharing: React.FC<CloudSetlistSharingProps> = ({ code, onClose
         </AppModalSection>
       )}
 
+      {view === 'received' && (
       <AppModalSection title="Shared with me">
         {followed.length === 0 ? (
-          <p data-testid="cloud-share-followed-empty" className="text-xs text-app-muted">Cloud setlist links you open appear here, so you can check them for updates.</p>
+          <p data-testid="cloud-share-followed-empty" className="text-xs text-app-muted">Cloud setlist links you open show up here.</p>
         ) : (
           <>
             <button type="button" data-testid="cloud-share-check" disabled={!!busy} className={outlinedButton} onClick={() => { void checkUpdates() }}>
@@ -266,7 +269,7 @@ const CloudSetlistSharing: React.FC<CloudSetlistSharingProps> = ({ code, onClose
                 const update = updates[share.id]
                 const newer = update?.latest != null && update.latest > (share.importedRevision ?? 0)
                 return (
-                  <li key={share.id} className="space-y-1.5 text-xs text-app-heading">
+                  <li key={share.id} className="space-y-2 text-xs text-app-heading">
                     <p className="font-semibold break-words">{share.name}</p>
                     <p className="text-app-muted">
                       This device: {share.importedRevision ? `revision ${share.importedRevision}` : 'not imported yet'}
@@ -280,7 +283,7 @@ const CloudSetlistSharing: React.FC<CloudSetlistSharingProps> = ({ code, onClose
                       </button>
                     )}
                     {update?.preview && (
-                      <div className="space-y-1.5" data-testid="cloud-share-changes">
+                      <div className="space-y-2" data-testid="cloud-share-changes">
                         <ul className="text-app-muted list-disc pl-4">{describeChanges(update.preview.changes).map(line => <li key={line}>{line}</li>)}</ul>
                         <button type="button" data-testid="cloud-share-open-import" disabled={!!busy} className={primaryButton} onClick={() => { void openImport(share, update.preview!) }}>
                           Open import preview
@@ -296,6 +299,7 @@ const CloudSetlistSharing: React.FC<CloudSetlistSharingProps> = ({ code, onClose
           </>
         )}
       </AppModalSection>
+      )}
     </>
   )
 }
