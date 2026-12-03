@@ -3,7 +3,7 @@
 // approves) every request answers 503 DISABLED and nothing is forwarded.
 interface Env { CLOUDBACKUP_WORKER?: { fetch(request: Request): Promise<Response> } }
 
-const FORWARDED_HEADERS = ['Origin', 'Content-Type', 'Accept', 'CF-Connecting-IP', 'If-Match', 'If-None-Match']
+const FORWARDED_HEADERS = ['Origin', 'Content-Type', 'Accept', 'CF-Connecting-IP', 'If-Match', 'If-None-Match', 'X-GTAR-Vault']
 
 export const onRequest = (context: { request: Request; env: Env }): Promise<Response> => {
   if (!context.env.CLOUDBACKUP_WORKER) {

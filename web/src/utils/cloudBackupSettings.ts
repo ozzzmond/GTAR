@@ -52,6 +52,24 @@ function subscribe(listener: () => void): () => void {
   }
 }
 
+// Recovery code: kept on this device only, never in backup files (settings backups use an allowlist).
+export const CLOUD_BACKUP_CODE_KEY = 'gtar_cloud_backup_code'
+
+export function readRecoveryCode(storage: Reader | null = safeStorage()): string | null {
+  try { return storage?.getItem(CLOUD_BACKUP_CODE_KEY) || null } catch { return null }
+}
+
+/** False when this device could not save it. */
+export function saveRecoveryCode(code: string, storage: Writer | null = safeStorage()): boolean {
+  try { storage?.setItem(CLOUD_BACKUP_CODE_KEY, code); return Boolean(storage) } catch { return false }
+}
+
+/** Separate, explicit action: turning Cloud Backup off keeps the code. Cloud data is not touched. */
+export function forgetRecoveryCode(storage: Pick<Storage, 'removeItem'> | null = safeStorage()): void {
+  try { storage?.removeItem(CLOUD_BACKUP_CODE_KEY) } catch { /* nothing stored */ }
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(CLOUD_BACKUP_CHANGED))
+}
+
 export function useCloudBackupEnabled(): boolean {
   return useSyncExternalStore(subscribe, () => isCloudBackupEnabled(), () => false)
 }

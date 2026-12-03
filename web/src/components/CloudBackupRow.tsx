@@ -1,6 +1,6 @@
 import React from 'react'
-import { CloudUpload } from 'lucide-react'
-import { flatRow, launcherSwitch } from './advancedToolsRow'
+import { ChevronRight, CloudUpload } from 'lucide-react'
+import { launcherButton, launcherIcon, launcherRow, launcherSwitch } from './advancedToolsRow'
 import { setCloudBackupEnabled, useCloudBackupEnabled } from '../utils/cloudBackupSettings'
 import type { CloudStatus } from '../utils/cloudStorage/adapter'
 
@@ -27,7 +27,7 @@ const PILLS: Record<View, [label: string, tone: string]> = {
  * imported after the switch is on, and the one status request runs only then.
  * Rendered by Header only when the build gate allows it (never in PROD or GTAR1 builds).
  */
-export const CloudBackupRow: React.FC<{ rowClass: string }> = ({ rowClass }) => {
+export const CloudBackupRow: React.FC<{ rowClass: string; onOpenDialog?: () => void }> = ({ rowClass, onOpenDialog }) => {
   const enabled = useCloudBackupEnabled()
   const [status, setStatus] = React.useState<CloudStatus['state'] | 'checking'>('checking')
 
@@ -45,9 +45,15 @@ export const CloudBackupRow: React.FC<{ rowClass: string }> = ({ rowClass }) => 
 
   return (
     <div data-testid="cloud-backup-row" className="mb-2 last:mb-0">
-      <div className={`${flatRow(rowClass)} py-0! pr-2.5! justify-between`}>
-        <div className="flex flex-1 min-w-0 min-h-11 items-center gap-2.5">
-          <CloudUpload className="w-4 h-4 text-app-action shrink-0" aria-hidden="true" />
+      <div className={`${launcherRow(rowClass)} justify-between`}>
+        <button
+          type="button"
+          data-testid="cloud-backup-expand"
+          aria-haspopup="dialog"
+          onClick={onOpenDialog}
+          className={launcherButton}
+        >
+          <CloudUpload className={launcherIcon} aria-hidden="true" />
           <div className="flex flex-1 min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
             <span>Cloud Backup</span>
             <span data-testid="cloud-backup-pill" className={`shrink-0 whitespace-nowrap text-[10px] font-mono font-bold px-1.5 py-0.5 rounded border ${PILLS[view][1]}`}>
@@ -55,7 +61,8 @@ export const CloudBackupRow: React.FC<{ rowClass: string }> = ({ rowClass }) => 
             </span>
           </div>
           <span className="sr-only">{SUMMARY}</span>
-        </div>
+          <ChevronRight className="w-3.5 h-3.5 text-app-muted shrink-0" aria-hidden="true" />
+        </button>
         <button
           type="button"
           role="switch"
