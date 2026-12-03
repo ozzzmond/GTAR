@@ -528,7 +528,8 @@ export default defineConfig(({ mode }) => {
           ],
           navigateFallback: '/index.html',
           // /cdn-cgi/ is Cloudflare (Access sign-in); it must reach the network, not cached index.html.
-          navigateFallbackDenylist: [/^\/api\//, /^\/cdn-cgi\//],
+          // #689: Cloud Backup gateway answers JSON; never replace it with the app shell.
+          navigateFallbackDenylist: [/^\/api\//, /^\/cdn-cgi\//, /^\/cloudbackup-api\//],
           cleanupOutdatedCaches: true,
           clientsClaim: true,
           skipWaiting: true,

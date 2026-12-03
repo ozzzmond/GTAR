@@ -96,6 +96,7 @@ test('#689 build gate: main/release builds (PROD, GTAR1) never enable Cloud Back
   const vite = read('vite.config.ts')
   assert.match(vite, /const isCloudBackupBuild = !isProd\n/)
   assert.match(vite, /__GTAR_CLOUD_BACKUP_BUILD__: JSON\.stringify\(isCloudBackupBuild\),/)
+  assert.match(vite, /navigateFallbackDenylist: \[[^\]]*\/\^\\\/cloudbackup-api\\\/\//, 'service worker must not answer the gateway with the app shell')
   assert.match(read('src/utils/cloudBackupSettings.ts'), /VITE_GTAR1_RELEASE === '1'\n\s*\? false/)
 })
 
