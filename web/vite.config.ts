@@ -394,6 +394,8 @@ export default defineConfig(({ mode }) => {
     ? { GTAR_BUILD_MODE: mode }
     : { ...process.env, GTAR_BUILD_MODE: mode })
   const isProd = process.env.CF_PAGES_BRANCH === 'main' || Boolean(releaseIdentity)
+  // #689: Cloud Backup ships in DEV, preview and local builds only; never in main/release (PROD, GTAR1).
+  const isCloudBackupBuild = !isProd
   const isStageCast2Enabled = process.env.VITE_STAGE_CAST2 === 'false'
     ? false
     : (isProd || isDev || Boolean(devIdentity) || process.env.CF_PAGES_BRANCH === 'dev' || process.env.VITE_STAGE_CAST2 === 'true')
@@ -444,6 +446,7 @@ export default defineConfig(({ mode }) => {
     define: {
       'import.meta.env.VITE_APP_ENV': JSON.stringify(appEnv),
       __GTAR_STAGE_CAST2_ENABLED__: JSON.stringify(isStageCast2Enabled),
+      __GTAR_CLOUD_BACKUP_BUILD__: JSON.stringify(isCloudBackupBuild),
       __GTAR_SETLIST_AUTO_FOLLOW_DEV__: JSON.stringify(true),
       __GTAR_PROD_VERSION__: JSON.stringify(releaseIdentity?.version ?? null),
       __GTAR_PREVIEW_IDENTITY__: JSON.stringify(previewIdentity),

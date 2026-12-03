@@ -39,7 +39,7 @@ const EXTENSION_HELP: Record<string, string> = {
   'band-sync': 'Keeps the band on the leader\'s song, key and place in the chart. Switch it on, then open the row to start a room or join one.',
 }
 
-export const AdvancedToolsHelp: React.FC<MenuHelpProps & { extensions: Array<{ id: string; name: string; summary: string }>; stageTools?: string[] }> = ({ extensions, stageTools = [], ...rest }) => (
+export const AdvancedToolsHelp: React.FC<MenuHelpProps & { extensions: Array<{ id: string; name: string; summary: string }>; stageTools?: string[]; cloudBackup?: boolean }> = ({ extensions, stageTools = [], cloudBackup = false, ...rest }) => (
   <ContextualHelp
     {...rest}
     id="advanced-tools-help"
@@ -50,6 +50,7 @@ export const AdvancedToolsHelp: React.FC<MenuHelpProps & { extensions: Array<{ i
     topics={topics([
       ['Online Song Sources', 'Lets the search bar also look for chord charts on the websites you choose. It stays off until you switch it on; your searches are then sent to those sites.'],
       ...stageTools.map((name): Entry => [name, `Opens the ${name} panel from any screen and adds its button to the Stage toolbar. Switching it off stops it and closes its panel.`]),
+      ...(cloudBackup ? [['Cloud Backup', 'Backs up your library to the cloud without saving a file on this device. It stays off until you switch it on; while off it makes no network requests. Not set up means this server has no cloud storage yet.'] as Entry] : []),
       ['MIDI', 'Connects a MIDI pedal or controller. It stays off until you switch it on. Open the row to connect a device and choose what each pedal or button does on Stage.'],
       ...extensions.map(({ id, name, summary }): Entry => [name, EXTENSION_HELP[id] ?? summary]),
       ['Status labels', 'Starting, Offline or Error appear beside a tool that needs attention. N/A means this device or browser cannot run it.'],
