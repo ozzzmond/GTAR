@@ -132,12 +132,18 @@ Without any bracketed section headers
   const stageViewSource = fs.readFileSync(path.resolve(__dirname, '../src/components/StageView.tsx'), 'utf8')
   assert.ok(
     stageViewSource.includes('canPrevSection={sectionHeaders.length > 0 && canPrevSection}') ||
-    stageViewSource.includes('canPrevSection={sectionHeaders.length > 0}'),
+    stageViewSource.includes('canPrevSection={sectionHeaders.length > 0}') ||
+    // #728: the arrangement cursor only exists when headers resolved; the viewport fallback keeps the guard.
+    (stageViewSource.includes('canPrevSection={canPrevSectionNav}') &&
+      /const canPrevSectionNav = arrangementSteps \? [^\n]+ : sectionHeaders\.length > 0 && canPrevSection\n/.test(stageViewSource)),
     'canPrevSection must be disabled when sectionHeaders is empty'
   )
   assert.ok(
     stageViewSource.includes('canNextSection={sectionHeaders.length > 0 && canNextSection}') ||
-    stageViewSource.includes('canNextSection={sectionHeaders.length > 0}'),
+    stageViewSource.includes('canNextSection={sectionHeaders.length > 0}') ||
+    // #728: the arrangement cursor only exists when headers resolved; the viewport fallback keeps the guard.
+    (stageViewSource.includes('canNextSection={canNextSectionNav}') &&
+      /const canNextSectionNav = arrangementSteps \? [^\n]+ : sectionHeaders\.length > 0 && canNextSection\n/.test(stageViewSource)),
     'canNextSection must be disabled when sectionHeaders is empty'
   )
 })
