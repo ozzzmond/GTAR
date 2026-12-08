@@ -21,6 +21,9 @@ interface ImportDialogModalProps {
   existingSetlists?: WebSetlist[]
 }
 
+// Legacy folder-picker attributes; typed loosely so it compiles with and without them in @types/react.
+const FOLDER_INPUT_ATTRS = { webkitdirectory: 'true', directory: 'true' } as Record<string, string>
+
 export const ImportDialogModal: React.FC<ImportDialogModalProps> = ({
   isOpen,
   onClose,
@@ -255,9 +258,7 @@ export const ImportDialogModal: React.FC<ImportDialogModalProps> = ({
         <input
           ref={folderInputRef}
           type="file"
-          // @ts-expect-error React input types omit the legacy directory attributes.
-          webkitdirectory="true"
-          directory="true"
+          {...FOLDER_INPUT_ATTRS}
           multiple
           onChange={handleFolderChange}
           className="hidden"
