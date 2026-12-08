@@ -328,6 +328,7 @@ New or renamed tests await a human choice of primary category.
 - [setlistViewerNavigation.test.cjs](setlistViewerNavigation.test.cjs)
 - [setlistWorkspaceGtar1.test.cjs](setlistWorkspaceGtar1.test.cjs)
 - [smartThemeBackup372.test.cjs](smartThemeBackup372.test.cjs)
+- [songArrangement.test.cjs](songArrangement.test.cjs)
 - [songExport.test.cjs](songExport.test.cjs)
 - [songNavigation626.test.cjs](songNavigation626.test.cjs)
 - [songbookTagFilter.test.cjs](songbookTagFilter.test.cjs)

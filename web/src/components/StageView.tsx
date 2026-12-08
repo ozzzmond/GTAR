@@ -3,6 +3,7 @@ import { projectCast2Presentation } from '../utils/stageCast2Projection'
 import { BandSyncRemoteView } from './BandSyncRemoteView'
 import { StagePreviewHelp } from './menuHelp'
 import { stageSectionHeaderOffset, stageSectionScrollTop } from '../utils/liveLyricScroll'
+import { arrangementPositionLabel, initialArrangementCursor, resolveArrangement, stepArrangementCursor } from '../utils/songArrangement'
 import { useAutoLiveLyrics } from '../utils/useAutoLiveLyrics'
 import { SetlistAutoFollowControl } from './SetlistAutoFollowControl'
 import { useSetlistAutoFollow } from '../utils/useSetlistAutoFollow'
@@ -926,8 +927,62 @@ export const StageView: React.FC<StageViewProps> = ({
     return parsedSong.lines.filter((l) => l.type === 'SECTION_HEADER')
   }, [parsedSong.lines])
 
+  const currentSongKey = song.id !== undefined && song.id !== ''
+    ? String(song.id)
+    : `${song.title}__${isInSetlistMode ? activeSetlistSongIndex : activeSongIndex}`
+  // Native arrangement (#728): a valid {meta: arrangement ...} directive turns Page Up/Down into
+  // an occurrence cursor. Without one (or when it does not resolve) section navigation is unchanged.
+  const arrangement = useMemo(() => resolveArrangement(song.rawContent ?? '', parsedSong.lines), [song.rawContent, parsedSong.lines])
+  const arrangementSignature = arrangement.status === 'ready' ? arrangement.steps.map((step) => `${step.headerLineId}:${step.label}`).join('|') : ''
+  // Stable across transposes, which re-parse lines without moving any header.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const arrangementSteps = useMemo(() => (arrangement.status === 'ready' ? arrangement.steps : null), [arrangementSignature])
+  // The cursor belongs to one song + arrangement; a different key means it starts over (no effect needed).
+  const arrangementKey = `${currentSongKey}|${arrangementSignature}`
+  const [arrangementCursorState, setArrangementCursor] = useState<{ key: string; value: number }>({ key: '', value: -1 })
+  const arrangementStart = arrangementSteps ? initialArrangementCursor(arrangementSteps, parsedSong.lines) : -1
+  const arrangementCursor = arrangementCursorState.key === arrangementKey ? arrangementCursorState.value : arrangementStart
+
+  const scrollToArrangementStep = useCallback((index: number) => {
+    const container = scrollContainerRef.current
+    const steps = arrangementSteps
+    if (!container || !steps) return
+    const maxScroll = Math.max(0, container.scrollHeight - container.clientHeight)
+    let targetTop = 0
+    let sectionIndex = 0
+    const step = index >= 0 ? steps[index] : undefined
+    if (step) {
+      const el = container.querySelector<HTMLElement>(`[data-stage-section="true"][data-line-index="${step.headerLineId}"]`)
+      if (!el) return
+      const headerOffset = stageSectionHeaderOffset(inPerformanceMode, showStageOverlays)
+      const raw = stageSectionScrollTop(container.scrollTop, el.getBoundingClientRect().top, container.getBoundingClientRect().top, headerOffset)
+      targetTop = Math.max(0, Math.min(maxScroll, raw))
+      sectionIndex = parseInt(el.getAttribute('data-section-index') || el.getAttribute('data-line-index') || '0', 10)
+    }
+    accumulatedScrollRef.current = targetTop
+    setIsAutoScrolling(false)
+    stageCast.broadcastScroll(targetTop, maxScroll > 0 ? targetTop / maxScroll : 0, sectionIndex)
+    container.scrollTo({ top: targetTop, behavior: 'smooth' })
+    triggerOverlaysShow()
+  }, [arrangementSteps, inPerformanceMode, showStageOverlays, triggerOverlaysShow])
+
+  // Returns false when no arrangement is active, so the caller falls back to viewport navigation.
+  const stepArrangement = useCallback((direction: 1 | -1): boolean => {
+    if (!arrangementSteps) return false
+    const current = arrangementCursor
+    const next = stepArrangementCursor(current, direction, arrangementSteps.length)
+    if (next === current) return true
+    setArrangementCursor({ key: arrangementKey, value: next })
+    scrollToArrangementStep(next)
+    return true
+  }, [arrangementSteps, arrangementKey, arrangementCursor, scrollToArrangementStep])
+
+  const canPrevSectionNav = arrangementSteps ? arrangementCursor > 0 : sectionHeaders.length > 0 && canPrevSection
+  const canNextSectionNav = arrangementSteps ? arrangementCursor < arrangementSteps.length - 1 : sectionHeaders.length > 0 && canNextSection
+
   const handlePrevSection = useCallback(() => {
     liveScroll.controller.pause()
+    if (stepArrangement(-1)) return
     const container = scrollContainerRef.current
     if (!container) return
 
@@ -1000,10 +1055,11 @@ export const StageView: React.FC<StageViewProps> = ({
     stageCast.broadcastScroll(targetTop, prevFraction, targetSectionIndex)
     container.scrollTo({ top: targetTop, behavior: 'smooth' })
     triggerOverlaysShow()
-  }, [inPerformanceMode, showStageOverlays, triggerOverlaysShow, liveScroll.controller])
+  }, [inPerformanceMode, showStageOverlays, triggerOverlaysShow, liveScroll.controller, stepArrangement])
 
   const handleNextSection = useCallback(() => {
     liveScroll.controller.pause()
+    if (stepArrangement(1)) return
     const container = scrollContainerRef.current
     if (!container) return
 
@@ -1037,7 +1093,7 @@ export const StageView: React.FC<StageViewProps> = ({
     stageCast.broadcastScroll(targetTop, nextFraction, nextSectionIndex)
     container.scrollTo({ top: targetTop, behavior: 'smooth' })
     triggerOverlaysShow()
-  }, [inPerformanceMode, showStageOverlays, triggerOverlaysShow, liveScroll.controller])
+  }, [inPerformanceMode, showStageOverlays, triggerOverlaysShow, liveScroll.controller, stepArrangement])
 
   const executePrevSong = useCallback(() => {
     if (isInSetlistMode && onSelectSetlistSongIndex) {
@@ -1095,9 +1151,6 @@ export const StageView: React.FC<StageViewProps> = ({
   const lastNavigationTimeRef = useRef<number>(0)
 
   // ACTION_1: Reset stage scroll + pause autoscroll on active song transition
-  const currentSongKey = song.id !== undefined && song.id !== ''
-    ? String(song.id)
-    : `${song.title}__${isInSetlistMode ? activeSetlistSongIndex : activeSongIndex}`
   const previousSongKeyRef = useRef<string | null>(null)
 
   useEffect(() => {
@@ -2231,6 +2284,23 @@ export const StageView: React.FC<StageViewProps> = ({
           className="ui-button absolute bottom-24 left-3 z-40 min-h-11 px-3 rounded-xl border border-app-border bg-app-surface text-app-text shadow-lg disabled:opacity-50"
         >Resume auto-scroll</button>
       )}
+      {arrangement.status !== 'none' && (inPerformanceMode ? !controlsAutoHide || showStageOverlays : true) && (() => {
+        const position = arrangementSteps ? arrangementPositionLabel(arrangementCursor, arrangementSteps.length) : null
+        const text = arrangement.status === 'invalid'
+          ? 'Arrangement off'
+          : position && arrangementSteps ? `${position} · ${arrangementSteps[arrangementCursor].label}` : `Arrangement · ${arrangementSteps?.length ?? 0}`
+        return (
+          <div
+            data-testid="stage-arrangement-chip"
+            role="status"
+            aria-live="polite"
+            title={arrangement.status === 'invalid' ? arrangement.reason : undefined}
+            className="absolute bottom-24 right-4 z-30 h-7 max-w-[60%] px-3 rounded-full border border-app-border bg-app-surface/95 text-app-text text-xs font-semibold shadow-lg flex items-center pointer-events-none truncate"
+          >
+            <span className="truncate">{text}</span>
+          </div>
+        )
+      })()}
       <div
         ref={scrollContainerRef}
         onScroll={handleContainerScroll}
@@ -2519,8 +2589,8 @@ export const StageView: React.FC<StageViewProps> = ({
           }}
           onPrevSection={handlePrevSection}
           onNextSection={handleNextSection}
-          canPrevSection={sectionHeaders.length > 0 && canPrevSection}
-          canNextSection={sectionHeaders.length > 0 && canNextSection}
+          canPrevSection={canPrevSectionNav}
+          canNextSection={canNextSectionNav}
           visible={inPerformanceMode ? (!controlsAutoHide || showStageOverlays) : true}
           onUserInteraction={triggerOverlaysShow}
           showProPresenter={isProPresenterMasterEnabled}
@@ -2552,12 +2622,12 @@ export const StageView: React.FC<StageViewProps> = ({
             {/* Prev Section Button */}
             <button
               type="button"
-              disabled={sectionHeaders.length === 0 || !canPrevSection}
+              disabled={!canPrevSectionNav}
               onClick={handlePrevSection}
               aria-label="Previous section"
               data-testid="stage-bottom-prev-section-btn"
               className={`p-3 min-w-[44px] min-h-[44px] rounded-2xl flex items-center justify-center transition-all border ${
-                sectionHeaders.length > 0 && canPrevSection
+                canPrevSectionNav
                   ? 'active:scale-95 text-app-text hover:text-app-action'
                   : 'opacity-40 cursor-not-allowed pointer-events-none text-app-muted'
               }`}
@@ -2625,12 +2695,12 @@ export const StageView: React.FC<StageViewProps> = ({
             {/* Next Section Button */}
             <button
               type="button"
-              disabled={sectionHeaders.length === 0 || !canNextSection}
+              disabled={!canNextSectionNav}
               onClick={handleNextSection}
               aria-label="Next section"
               data-testid="stage-bottom-next-section-btn"
               className={`p-3 min-w-[44px] min-h-[44px] rounded-2xl flex items-center justify-center transition-all border ${
-                sectionHeaders.length > 0 && canNextSection
+                canNextSectionNav
                   ? 'active:scale-95 text-app-text hover:text-app-action'
                   : 'opacity-40 cursor-not-allowed pointer-events-none text-app-muted'
               }`}
