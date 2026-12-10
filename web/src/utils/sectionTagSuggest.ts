@@ -5,7 +5,7 @@
  */
 
 export const SECTION_TAG_NAMES: readonly string[] = [
-  'Intro', 'Verse', 'Verse 1', 'Verse 2', 'Verse 3', 'Verse 4', 'Pre-Chorus', 'Chorus', 'Post-Chorus',
+  'Intro', 'Verse 1', 'Verse 2', 'Verse 3', 'Pre-Chorus', 'Chorus', 'Post-Chorus',
   'Bridge', 'Interlude', 'Instrumental', 'Solo', 'Hook', 'Refrain', 'Breakdown', 'Tag', 'Tab', 'Ending', 'Coda', 'Outro',
 ]
 

@@ -1,6 +1,7 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type React from 'react'
 import { applySectionTag, getSectionTagContext } from '../utils/sectionTagSuggest'
+import { getCaretPoint } from '../utils/caretPosition'
 import type { SectionTagOpen as Open } from './SectionTagSuggest'
 
 /**
@@ -17,8 +18,18 @@ export function useSectionTagSuggest(apply: (textarea: HTMLTextAreaElement, text
     const context = getSectionTagContext(textarea.value, textarea.selectionStart)
     if (!context) return set(null)
     const prev = openRef.current
-    set({ context, index: prev && prev.textarea === textarea && prev.context.query === context.query ? prev.index : 0, textarea })
+    set({ context, point: getCaretPoint(textarea, context.start), index: prev && prev.textarea === textarea && prev.context.query === context.query ? prev.index : 0, textarea })
   }, [set])
+
+  // The list is anchored to the caret; scrolling or resizing would leave it behind, so close it.
+  const isOpen = open !== null
+  useEffect(() => {
+    if (!isOpen) return
+    const close = () => set(null)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('resize', close)
+    return () => { window.removeEventListener('scroll', close, true); window.removeEventListener('resize', close) }
+  }, [isOpen, set])
 
   const accept = useCallback((name: string) => {
     const current = openRef.current

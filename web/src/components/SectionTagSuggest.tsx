@@ -1,16 +1,23 @@
 import type { SectionTagContext } from '../utils/sectionTagSuggest'
+import type { CaretPoint } from '../utils/caretPosition'
 
-export interface SectionTagOpen { context: SectionTagContext; index: number; textarea: HTMLTextAreaElement }
+export interface SectionTagOpen { context: SectionTagContext; point: CaretPoint; index: number; textarea: HTMLTextAreaElement }
 type Open = SectionTagOpen
 
 export function SectionTagSuggestList({ open, onPick }: { open: Open | null; onPick: (name: string) => void }) {
   if (!open) return null
+  // Opens just below the typed "[", or above it when there is no room below.
+  const height = Math.min(open.context.matches.length * 32 + 8, 192)
+  const below = open.point.bottom + height + 8 <= window.innerHeight
+  const left = Math.max(8, Math.min(open.point.left, window.innerWidth - 168))
+  const top = below ? open.point.bottom + 4 : Math.max(8, open.point.top - height - 4)
   return (
     <div
       role="listbox"
       aria-label="Section tag suggestions"
       data-testid="section-tag-suggest"
-      className="absolute left-3 bottom-3 z-20 max-h-48 min-w-40 overflow-y-auto rounded-lg border border-app-border bg-app-surface p-1 shadow-xl"
+      style={{ position: 'fixed', left, top }}
+      className="z-50 max-h-48 min-w-40 overflow-y-auto rounded-lg border border-app-border bg-app-surface p-1 shadow-xl"
     >
       {open.context.matches.map((name, i) => (
         <div
