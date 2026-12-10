@@ -46,15 +46,15 @@ export function ArrangementHelperDialog({ rawContent, onApply, onClose }: Props)
         </div>
         <div data-testid="arrangement-intro" className="rounded-xl border border-app-border bg-app-base/50 p-2.5 text-xs text-app-muted space-y-1.5">
           <p>
-            Arrangement is the order you actually play the sections, for example Intro, Verse 1, Chorus, Verse 2, Chorus.
+            Arrangement is the order you actually play the sections.
             In Stage view, PageUp and PageDown follow this order instead of the order written in the chart.
           </p>
           <ol className="list-decimal pl-4 space-y-0.5">
             <li>Tap the sections below in the order you play them (tap a section again to repeat it).</li>
             <li>Move or remove steps with the arrows if needed.</li>
-            <li>Press Add arrangement. One line is saved in the song text:</li>
+            <li>Press Add arrangement. It is saved with the song.</li>
           </ol>
-          <code className="block font-mono text-[11px] text-app-heading break-words">{'{meta: arrangement Intro, Verse 1, Chorus#1, Verse 2, Chorus#2}'}</code>
+          <p data-testid="arrangement-example" className="font-semibold text-app-heading">Example: Intro, Verse 1, Chorus, Verse 2, Chorus</p>
         </div>
 
         {choices.length === 0 ? (
