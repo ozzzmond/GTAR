@@ -62,6 +62,8 @@ import { OnlineSourcesDialog, OnlineSourcesRow } from './OnlineSourcesRow'
 import { StageToolRows } from './StageToolRows'
 import { TvSyncRow } from './TvSyncRow'
 import { CloudBackupPlaceholderRow, CloudBackupRow } from './CloudBackupRow'
+import { ReportsRow } from './ReportsRow'
+import { PerformanceReportDialog } from './PerformanceReportDialog'
 // #689: the dialog and its cloud code load only when opened.
 const CloudBackupDialog = React.lazy(() => import('./CloudBackupDialog'))
 import { cloudBackupBuildEnabled, cloudBackupDemoPlaceholder } from '../utils/cloudBackupSettings'
@@ -415,6 +417,9 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Cloud Backup: off by default (#689). GTAR1 Demo shows an inert "Not set up" row with no cloud code (#716). */}
       {cloudBackupBuildEnabled && <CloudBackupRow rowClass={popoverItem} onOpenDialog={() => openAdvancedToolsDialog('cloud-backup')} />}
       {cloudBackupDemoPlaceholder && <CloudBackupPlaceholderRow rowClass={popoverItem} />}
+
+      {/* Reports: read-only song report from the performance history (#734) */}
+      <ReportsRow rowClass={popoverItem} onOpenDialog={() => openAdvancedToolsDialog('reports')} />
 
       {/* MIDI: off by default; the row opens its app-level dialog (#536) */}
       <MidiRow rowClass={popoverItem} onOpenDialog={() => openAdvancedToolsDialog('midi')} />
@@ -997,12 +1002,15 @@ export const Header: React.FC<HeaderProps> = ({
       {advancedToolsDialog === 'tv-sync' && (
         <TvPresentationModal isOpen onClose={closeAdvancedToolsDialog} />
       )}
+      {advancedToolsDialog === 'reports' && (
+        <PerformanceReportDialog setlists={setlists} songs={allSongs ?? []} onClose={closeAdvancedToolsDialog} returnFocusRef={advancedToolsButtonRef} />
+      )}
       {cloudBackupBuildEnabled && advancedToolsDialog === 'cloud-backup' && (
         <React.Suspense fallback={null}>
           <CloudBackupDialog onClose={closeAdvancedToolsDialog} returnFocusRef={advancedToolsButtonRef} />
         </React.Suspense>
       )}
-      {advancedToolsDialog !== null && advancedToolsDialog !== 'online-sources' && advancedToolsDialog !== 'midi' && advancedToolsDialog !== 'tv-sync' && advancedToolsDialog !== 'cloud-backup' && (
+      {advancedToolsDialog !== null && advancedToolsDialog !== 'online-sources' && advancedToolsDialog !== 'midi' && advancedToolsDialog !== 'tv-sync' && advancedToolsDialog !== 'cloud-backup' && advancedToolsDialog !== 'reports' && (
         <ExtensionSettingsDialog host={extensionHost} id={advancedToolsDialog} onClose={closeAdvancedToolsDialog} returnFocusRef={advancedToolsButtonRef} checkSetlist={followSetlist ?? null} checkSongId={song.id} />
       )}
 

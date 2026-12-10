@@ -157,3 +157,27 @@ test('only the Mark as Performed dialog and restore paths write history; no netw
   const source = fs.readFileSync(path.join(root, 'utils', 'performanceHistory.ts'), 'utf8')
   assert.doesNotMatch(source, /\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon/)
 })
+
+test('song report counts performed songs by year, lists unperformed setlist songs with 0, ignores void and skipped', () => {
+  const { buildSongReport } = require('../src/utils/performanceReport.ts')
+  const rs = [
+    record({ id: 'a', performedOn: '2027-01-03' }),
+    record({ id: 'b', performedOn: '2027-01-10', skippedEntryIds: new Set(['e2']) }),
+    record({ id: 'c', performedOn: '2026-12-27' }),
+    { ...record({ id: 'd', performedOn: '2027-01-17' }), voidedAt: '2027-01-18T00:00:00Z' },
+  ]
+  const lists = [{ id: 'sl1', name: 'Sunday', songs: setlist.songs }, { id: 'sl9', name: 'Gone', isDeleted: true, songs: [{ id: 's2', entryId: 'x', position: 0, title: 'Still', artist: 'Hillsong' }] }]
+  const all = buildSongReport(rs, lists, songs)
+  assert.deepEqual(all.years, [2027, 2026])
+  assert.equal(all.rows.find(r => r.title === 'Amazing Grace').count, 3)
+  assert.equal(all.rows.find(r => r.title === 'Still').count, 2)
+  assert.deepEqual(all.rows.find(r => r.title === 'Still').setlists, ['Sunday'])
+  const y27 = buildSongReport(rs, lists, songs, 2027)
+  assert.equal(y27.sessions, 2)
+  assert.equal(y27.rows.find(r => r.title === 'Amazing Grace').count, 2)
+  assert.equal(y27.rows.find(r => r.title === 'Still').count, 1)
+  assert.equal(y27.rows.find(r => r.title === 'Amazing Grace').lastPerformedOn, '2027-01-10')
+  const none = buildSongReport([], lists, songs)
+  assert.deepEqual(none.rows.map(r => r.count), [0, 0, 0])
+  assert.deepEqual(buildSongReport([...rs].reverse(), lists, songs, 2027), y27)
+})
