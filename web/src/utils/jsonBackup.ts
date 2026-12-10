@@ -11,6 +11,7 @@ import { detectSongKey } from './songParser'
 import { canonicalSongKey, normalizeMusicalKey } from './musicalKey'
 import { recordBackupStatus } from './backupStatus'
 import { cyrb53, stableStringify } from './contentHash'
+import { MAX_SETLIST_DESCRIPTION, MAX_SETLIST_NOTE } from './setlistNotes'
 import { backupExportFileName, formatExportTimestamp, setlistExportFileName } from './exportFilenames'
 
 /** #251: v2 moves settings under `settings.appearance` / `settings.preferences`. v1 files still import. */
@@ -256,6 +257,7 @@ export function validateBackupEntries(songs: unknown[], setlists: unknown[], emb
     const path = `setlists[${i}]`
     check(sl, path, false)
     if (!object(sl)) return
+    if ('description' in sl && (typeof sl.description !== 'string' || sl.description.length > MAX_SETLIST_DESCRIPTION)) errors.push(`${path}.description: must be text of at most ${MAX_SETLIST_DESCRIPTION} characters`)
     if (sl.folderId !== undefined && sl.folderId !== null && (typeof sl.folderId !== 'string' || !sl.folderId.trim())) errors.push(`${path}.folderId: must be a folder ID or null`)
     if (sl.catalogSource !== undefined) {
       try { validateCatalogLineage(sl.catalogSource) } catch { errors.push(`${path}.catalogSource: invalid lineage`) }
@@ -269,6 +271,7 @@ export function validateBackupEntries(songs: unknown[], setlists: unknown[], emb
       if ('entryId' in ref && (typeof ref.entryId !== 'string' || !ref.entryId.trim())) errors.push(`${refPath}.entryId: must be a non-empty string`)
       if ('position' in ref && (typeof ref.position !== 'number' || !Number.isSafeInteger(ref.position) || ref.position < 0)) errors.push(`${refPath}.position: must be a non-negative integer`)
       if ('artist' in ref && typeof ref.artist !== 'string') errors.push(`${refPath}.artist: must be a string`)
+      if ('note' in ref && (typeof ref.note !== 'string' || ref.note.length > MAX_SETLIST_NOTE)) errors.push(`${refPath}.note: must be text of at most ${MAX_SETLIST_NOTE} characters`)
       if ('id' in ref && !(typeof ref.id === 'string' && ref.id.trim()) && !(typeof ref.id === 'number' && Number.isSafeInteger(ref.id))) errors.push(`${refPath}.id: must be a non-empty string or integer`)
     })
   })
@@ -281,8 +284,8 @@ const KNOWN_TOP_LEVEL = new Set(['app', 'schemaVersion', 'version', 'exportedAt'
 const KNOWN_SONG_FIELDS = new Set(['id', 'title', 'artist', 'key', 'originalKey', 'confirmedChartKey', 'capo', 'bpm', 'time', 'year', 'format',
   'transposeOffset', 'rawContent', 'content', 'tags', 'isFavorite', 'isDeleted', 'createdAt', 'lastOpenedAt', 'isMissing',
   'sharedSourceSongId', 'sharedSourceRevision', 'sharedSourcePublisherId', 'sharedSourcePublisherName', 'publishedCatalogSongId'])
-const KNOWN_SETLIST_FIELDS = new Set(['id', 'name', 'createdAt', 'isDeleted', 'songs', 'catalogSource', 'folderId'])
-const KNOWN_REF_FIELDS = new Set(['id', 'entryId', 'position', 'title', 'artist'])
+const KNOWN_SETLIST_FIELDS = new Set(['id', 'name', 'description', 'createdAt', 'isDeleted', 'songs', 'catalogSource', 'folderId'])
+const KNOWN_REF_FIELDS = new Set(['id', 'entryId', 'position', 'title', 'artist', 'note'])
 /** Old exports carried setlists[].songIds beside setlists[].songs; the ids are stale and every song stays in `songs`. */
 const LEGACY_SKIPPED_FIELDS = new Set(['setlists[].songIds'])
 

@@ -1,3 +1,4 @@
+import { StageSetlistNote } from './StageSetlistNote'
 import { useBandSyncGate } from '../extensions/host/useBandSyncGate'
 import { projectCast2Presentation } from '../utils/stageCast2Projection'
 import { BandSyncRemoteView } from './BandSyncRemoteView'
@@ -108,6 +109,9 @@ interface StageViewProps {
   activeSetlistSongIndex?: number
   onSelectSetlistSongIndex?: (index: number) => void
   activeSetlistName?: string
+  /** #735: note of the current setlist entry and the setlist description (setlist mode only). */
+  activeSetlistNote?: string
+  activeSetlistDescription?: string
   activeSetlistId?: string | number | null
   setlists?: WebSetlist[]
   onSelectSetlist?: (setlistId: string | number) => void
@@ -183,6 +187,8 @@ export const StageView: React.FC<StageViewProps> = ({
   activeSetlistSongIndex = 0,
   onSelectSetlistSongIndex,
   activeSetlistName,
+  activeSetlistNote,
+  activeSetlistDescription,
   activeSetlistId = null,
   onOpenSetlistDrawer,
   isSetlistDrawerOpen = false,
@@ -2469,6 +2475,15 @@ export const StageView: React.FC<StageViewProps> = ({
       {/* =================================================================== */}
       {/* 3. BOTTOM DOCK — Android-style FABs + bottom-center setlist strip    */}
       {/* =================================================================== */}
+
+      {isInSetlistMode && (activeSetlistNote || (activeSetlistSongIndex === 0 && activeSetlistDescription)) && (
+        <StageSetlistNote
+          key={`${String(activeSetlistId)}:${activeSetlistSongIndex}`}
+          note={activeSetlistNote}
+          description={activeSetlistSongIndex === 0 ? activeSetlistDescription : undefined}
+          bottom={inPerformanceMode && !showDock ? 'calc(7.5rem + env(safe-area-inset-bottom, 0px))' : 'calc(3.5rem + env(safe-area-inset-bottom, 10px))'}
+        />
+      )}
 
       {/* --- Bottom-center setlist navigator pill --- */}
       {((isInSetlistMode && activeSetlistSongs.length > 1) ||

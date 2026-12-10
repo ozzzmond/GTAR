@@ -79,6 +79,8 @@ export interface WebSetlistSongRef {
   position: number
   title: string
   artist?: string
+  /** #735 Optional note for this entry in this setlist only (max 300 characters). Omitted when empty. */
+  note?: string
 }
 
 /** Legacy input is upgraded at load/import/persist boundaries. */
@@ -89,6 +91,8 @@ export interface WebSetlist {
   catalogSource?: CatalogSetlistLineage
   id: string | number
   name: string
+  /** #735 Optional description of the whole setlist (max 500 characters). Omitted when empty. */
+  description?: string
   createdAt?: number
   isDeleted?: boolean
   songs: WebSetlistSongRef[]

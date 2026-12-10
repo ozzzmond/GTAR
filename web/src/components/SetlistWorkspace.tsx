@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ArrowDown, ArrowUp, ChevronRight, Download, ListMusic, Music, PanelRight, Pencil, Play, Search, Share2, Trash2, X } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronRight, Download, ListMusic, Music, PanelRight, Pencil, Play, Search, Share2, StickyNote, Trash2, X } from 'lucide-react'
 import type { ActiveSongState, SetlistFolder, WebSetlist } from '../types/gtar'
 import { resolveSetlistExportScope, resolveSetlistSongIndexed, songIdIndex } from '../utils/setlistSongs'
 import { transposeContext } from '../utils/songKeySemantics'
 import { ExportSongsDialog } from './ExportSongsDialog'
+import { MAX_SETLIST_DESCRIPTION, MAX_SETLIST_NOTE } from '../utils/setlistNotes'
 import { SetlistsHelp } from './menuHelp'
 import { MultiSongSetlistPicker } from './MultiSongSetlistPicker'
 import { SwipeableActionCard } from './SwipeableActionCard'
@@ -38,6 +39,10 @@ export interface SetlistWorkspaceProps {
   onRequestTrashSetlist?: (id: string | number) => void
   onRenameSetlist?: (setlistId: string | number, name: string) => boolean
   onDeleteSetlist?: (setlistId: string | number) => boolean
+  /** #735: optional description of the whole setlist; empty text removes it. */
+  onSetSetlistDescription?: (setlistId: string | number, text: string) => boolean
+  /** #735: optional note for one setlist entry; empty text removes it. */
+  onSetEntryNote?: (setlistId: string | number, entryId: string, text: string) => boolean
   onNewSetlist?: () => void
   onMoveSong?: (setlistId: string | number, index: number, direction: 'up' | 'down') => boolean
   onRemoveSong?: (setlistId: string | number, index: number) => boolean
@@ -91,7 +96,7 @@ interface EntryView {
 }
 
 export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
-  scope, folderName, folders, onSetlistFolderChange,
+  scope, folderName, folders, onSetlistFolderChange, onSetSetlistDescription, onSetEntryNote,
   setlists,
   songs,
   openSetlistId: controlledOpenSetlistId,
@@ -197,6 +202,10 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
   }, [openSetlist, shortcutsBlocked])
   const songIndex = useMemo(() => songIdIndex(songs), [songs])
   const [exportSetlistId, setExportSetlistId] = useState<string | number | null>(null)
+  const [editingDescription, setEditingDescription] = useState(false)
+  const [descriptionInput, setDescriptionInput] = useState('')
+  const [editingNoteEntryId, setEditingNoteEntryId] = useState<string | null>(null)
+  const [noteInput, setNoteInput] = useState('')
   const exportTargetSetlist = useMemo(
     () => (exportSetlistId !== null && openSetlist && String(openSetlist.id) === String(exportSetlistId) ? openSetlist : null),
     [exportSetlistId, openSetlist]
@@ -312,6 +321,56 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
                     </label>
                   )}
                 </div>
+                {editingDescription ? (
+                  <form
+                    onSubmit={e => {
+                      e.preventDefault()
+                      if (onSetSetlistDescription?.(targetSetlist.id, descriptionInput)) setEditingDescription(false)
+                    }}
+                    className="mt-1.5 space-y-1.5"
+                  >
+                    <textarea
+                      autoFocus
+                      rows={2}
+                      maxLength={MAX_SETLIST_DESCRIPTION}
+                      value={descriptionInput}
+                      onChange={e => setDescriptionInput(e.target.value)}
+                      onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setEditingDescription(false) } }}
+                      aria-label="Setlist description"
+                      data-testid="workspace-description-input"
+                      placeholder="Example: Acoustic worship setup"
+                      className="w-full px-2 py-1 rounded border border-app-border bg-app-base text-xs text-app-heading focus:outline-none focus:border-app-action"
+                    />
+                    <div className="flex gap-1.5">
+                      <button type="submit" data-testid="workspace-description-save" className="min-h-9 px-2.5 rounded bg-app-action text-app-on-action text-xs font-semibold cursor-pointer hover:brightness-110">Save</button>
+                      <button type="button" data-testid="workspace-description-cancel" onClick={() => setEditingDescription(false)} className="min-h-9 px-2 rounded bg-app-base text-app-muted hover:text-app-heading text-xs cursor-pointer">Cancel</button>
+                    </div>
+                  </form>
+                ) : targetSetlist.description ? (
+                  <p className="mt-1 text-xs text-app-text flex items-start gap-1.5">
+                    <span data-testid="workspace-description" className="whitespace-pre-wrap break-words min-w-0">{targetSetlist.description}</span>
+                    {onSetSetlistDescription && (
+                      <button
+                        type="button"
+                        aria-label="Edit setlist description"
+                        data-testid="workspace-description-edit"
+                        onClick={() => { setDescriptionInput(targetSetlist.description ?? ''); setEditingDescription(true) }}
+                        className="p-1 rounded hover:bg-app-base text-app-muted hover:text-app-heading cursor-pointer shrink-0"
+                      >
+                        <Pencil className="w-3 h-3" aria-hidden="true" />
+                      </button>
+                    )}
+                  </p>
+                ) : onSetSetlistDescription && (
+                  <button
+                    type="button"
+                    data-testid="workspace-description-add"
+                    onClick={() => { setDescriptionInput(''); setEditingDescription(true) }}
+                    className="mt-1 text-xs text-app-muted hover:text-app-heading underline-offset-2 hover:underline cursor-pointer"
+                  >
+                    Add description
+                  </button>
+                )}
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0 pt-2 border-t border-app-border/40 md:border-t-0 md:pt-0">
@@ -402,10 +461,11 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
                     data-testid={`workspace-entry-${idx}`}
                     aria-disabled={unavailable ? 'true' : undefined}
                     onClick={open}
-                    className={`ui-song-card group flex items-center justify-between gap-2 sm:gap-3 py-1.5 px-2.5 sm:p-3 rounded-xl bg-app-song border border-app-border transition-all shadow-sm ${
+                    className={`ui-song-card group py-1.5 px-2.5 sm:p-3 rounded-xl bg-app-song border border-app-border transition-all shadow-sm ${
                       unavailable ? 'opacity-60 cursor-not-allowed' : 'hover:brightness-95 cursor-pointer'
                     }`}
                   >
+                    <div className="flex items-center justify-between gap-2 sm:gap-3">
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <span className="w-5 sm:w-6 shrink-0 text-center text-xs font-mono font-bold text-app-muted group-hover:text-app-link">
                         {idx + 1}
@@ -433,6 +493,17 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                      {onSetEntryNote && (
+                        <button
+                          type="button"
+                          data-testid={`workspace-entry-note-edit-${idx}`}
+                          onClick={e => { e.stopPropagation(); setNoteInput(targetSetlist.songs[idx].note ?? ''); setEditingNoteEntryId(targetSetlist.songs[idx].entryId) }}
+                          aria-label={targetSetlist.songs[idx].note ? `Edit note for ${entry.title}` : `Add note for ${entry.title}`}
+                          className="w-9 h-9 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center text-app-muted hover:text-app-heading hover:bg-app-base border border-app-border transition-colors cursor-pointer"
+                        >
+                          <StickyNote className="w-3.5 h-3.5" aria-hidden="true" />
+                        </button>
+                      )}
                       {onMoveSong && (
                         <>
                           <button
@@ -489,6 +560,38 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
                         </button>
                       )}
                     </div>
+                    </div>
+                    {editingNoteEntryId === targetSetlist.songs[idx].entryId ? (
+                      <form
+                        onClick={e => e.stopPropagation()}
+                        onSubmit={e => {
+                          e.preventDefault()
+                          if (onSetEntryNote?.(targetSetlist.id, targetSetlist.songs[idx].entryId, noteInput)) setEditingNoteEntryId(null)
+                        }}
+                        className="mt-2 flex flex-col sm:flex-row sm:items-center gap-2"
+                      >
+                        <input
+                          type="text"
+                          autoFocus
+                          maxLength={MAX_SETLIST_NOTE}
+                          value={noteInput}
+                          onChange={e => setNoteInput(e.target.value)}
+                          onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setEditingNoteEntryId(null) } }}
+                          aria-label={`Note for ${entry.title}`}
+                          data-testid={`workspace-entry-note-input-${idx}`}
+                          placeholder="Example: Acoustic intro only"
+                          className="w-full sm:flex-1 min-h-9 px-3.5 rounded-xl border border-app-border bg-app-base text-sm text-app-heading focus:outline-none focus:border-app-action"
+                        />
+                        <div className="flex gap-2">
+                          <button type="submit" data-testid={`workspace-entry-note-save-${idx}`} className={`${touch} px-3.5 rounded-xl bg-app-action hover:brightness-110 text-app-on-action text-xs font-bold transition-colors flex items-center justify-center shadow-sm cursor-pointer`}>Save</button>
+                          <button type="button" onClick={() => setEditingNoteEntryId(null)} className={`ui-button ${touch} px-3.5 rounded-xl bg-app-button hover:brightness-110 text-app-button-text text-xs font-semibold border border-app-border transition-colors flex items-center justify-center cursor-pointer`}>Cancel</button>
+                        </div>
+                      </form>
+                    ) : targetSetlist.songs[idx].note ? (
+                      <div data-testid={`workspace-entry-note-${idx}`} className="mt-1.5 pl-7 sm:pl-8 text-sm text-app-accent whitespace-pre-wrap break-words">
+                        {targetSetlist.songs[idx].note}
+                      </div>
+                    ) : null}
                   </div>
                 )
               })}

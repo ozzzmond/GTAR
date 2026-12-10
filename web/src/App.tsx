@@ -9,6 +9,7 @@ import { ExplorerDragDrop } from './components/ExplorerDragDrop'
 import { TagLibraryContext } from './utils/tagLibraryContext'
 import { changeTagColorKey, validTagColors, type TagColors } from './utils/songTags'
 import { bindLegacySetlists } from './utils/setlistSongs'
+import { setSetlistDescription, setSetlistEntryNote } from './utils/setlistNotes'
 import { deleteSetlistFolder, validateFolderParentChange } from './utils/folders'
 import { normalizeTags, songHasTag, renameTagInList, removeTagFromList } from './utils/songTags'
 import { RecoveryDataPanel } from './components/RecoveryDataPanel'
@@ -1001,6 +1002,14 @@ function LibraryApp() {
     if (!target || !trimmed) return false
     return commitManagedSetlists(replaceSetlist({ ...target, name: trimmed }), `Renamed setlist to "${trimmed}"`)
   }
+  const handleSetSetlistDescription = (setlistId: string | number, text: string) => {
+    const target = managedSetlist(setlistId)
+    return Boolean(target) && commitManagedSetlists(replaceSetlist(setSetlistDescription(target!, text)), 'Saved setlist description')
+  }
+  const handleSetEntryNote = (setlistId: string | number, entryId: string, text: string) => {
+    const target = managedSetlist(setlistId)
+    return Boolean(target) && commitManagedSetlists(replaceSetlist(setSetlistEntryNote(target!, entryId, text)), 'Saved song note')
+  }
   const handleManagerDelete = (setlistId: string | number) => {
     const target = managedSetlist(setlistId)
     if (!target || !commitManagedSetlists(replaceSetlist({ ...target, isDeleted: true }), `Deleted "${target.name}"`)) return false
@@ -1813,6 +1822,8 @@ function LibraryApp() {
             onOpenSetlistManager={openSetlistManager}
             onDeleteSong={handleDeleteSong}
             onRenameSetlist={handleManagerRename}
+            onSetSetlistDescription={handleSetSetlistDescription}
+            onSetEntryNote={handleSetEntryNote}
             onDeleteSetlist={handleManagerDelete}
             onMoveSong={handleManagerMove}
             onRemoveSong={handleManagerRemove}
@@ -1884,6 +1895,8 @@ function LibraryApp() {
               onFollowSetlistEntry={handleFollowSetlistEntry}
               isProPresenterSelection={followOrigin?.context === followSetlist && followOrigin?.index === activeSetlistSongIndex}
               activeSetlistName={activeSetlist?.name}
+              activeSetlistNote={activeSetlist?.songs[activeSetlistSongIndex]?.note}
+              activeSetlistDescription={activeSetlist?.description}
               activeSetlistId={activeSetlist?.id ?? null}
               setlists={setlists}
               onSelectSetlist={(id) => navigateSafely(() => handleSelectSetlist(id))}

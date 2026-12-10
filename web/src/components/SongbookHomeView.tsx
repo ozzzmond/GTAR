@@ -86,6 +86,8 @@ interface SongbookHomeViewProps {
   onBulkDeleteSongs?: (songIds: Array<string | number>) => void
   onBulkAddSongsToSetlist?: (songIds: Array<string | number>, setlistId: string | number) => void
   onRenameSetlist?: (setlistId: string | number, name: string) => boolean
+  onSetSetlistDescription?: (setlistId: string | number, text: string) => boolean
+  onSetEntryNote?: (setlistId: string | number, entryId: string, text: string) => boolean
   onShareSetlist?: (setlist: WebSetlist) => void
   onImportSharedSetlist?: (shared: SharedSetlistPayload) => void
   /** #149: Songs Library ⋯ menu → the existing song import dialog. */
@@ -129,6 +131,8 @@ export const SongbookHomeView: React.FC<SongbookHomeViewProps> = ({
   onDeleteSong,
   onRequestTrashSetlist,
   onRenameSetlist,
+  onSetSetlistDescription,
+  onSetEntryNote,
   onDeleteSetlist,
   onMoveSong,
   onRemoveSong,
@@ -1225,6 +1229,8 @@ export const SongbookHomeView: React.FC<SongbookHomeViewProps> = ({
             onSelectScope={(scope) => onSelectView?.({ type: scope })}
             onManageSetlist={onManageSetlist}
             onRenameSetlist={onRenameSetlist}
+            onSetSetlistDescription={onSetSetlistDescription}
+            onSetEntryNote={onSetEntryNote}
             onDeleteSetlist={onDeleteSetlist}
             onMoveSong={onMoveSong}
             onRemoveSong={onRemoveSong}
