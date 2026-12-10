@@ -1,10 +1,33 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Download, Image as ImageIcon, X } from 'lucide-react'
 import type { SongReport } from '../utils/performanceReport'
-import { buildRecapSlides, recapFileBase, recapPeriodLabel, type RecapPeriod } from '../utils/performanceRecap'
+import { buildRecapSlides, recapFileBase, recapPeriodLabel, RECAP_COLORS, type RecapPalette, type RecapPeriod } from '../utils/performanceRecap'
 import { renderRecapPng } from '../utils/recapRender'
 import { createZipBlob } from '../utils/zipBuilder'
 import { downloadBlob } from '../utils/songExport'
+
+/** Reads the current GTAR theme colors so the slides match the app. Falls back to the default recap colors. */
+function readThemePalette(): RecapPalette {
+  const probe = document.createElement('span')
+  probe.style.display = 'none'
+  document.body.appendChild(probe)
+  const read = (name: string, property: 'color' | 'backgroundColor', fallback: string) => {
+    probe.style.color = ''
+    probe.style.backgroundColor = ''
+    probe.style[property] = `var(${name}, ${fallback})`
+    const value = getComputedStyle(probe)[property]
+    return value && value !== 'rgba(0, 0, 0, 0)' ? value : fallback
+  }
+  const palette: RecapPalette = {
+    background: read('--custom-stage-bg', 'backgroundColor', RECAP_COLORS.background),
+    panel: read('--custom-card-song-bg', 'backgroundColor', RECAP_COLORS.panel),
+    accent: read('--custom-actionColor', 'color', RECAP_COLORS.accent),
+    text: read('--custom-uiPrimaryText', 'color', RECAP_COLORS.text),
+    muted: read('--custom-uiMutedText', 'color', RECAP_COLORS.muted),
+  }
+  probe.remove()
+  return palette
+}
 
 interface Props {
   report: SongReport
@@ -15,7 +38,7 @@ interface Props {
 /** #738 GTAR Recap: picture slides for the chosen period, made on this device. Preview, save one, or save all as a ZIP. */
 export function RecapDialog({ report, period, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const slides = useMemo(() => buildRecapSlides(report, period), [report, period])
+  const slides = useMemo(() => buildRecapSlides(report, period, readThemePalette()), [report, period])
   const [pictures, setPictures] = useState<Array<{ id: string; blob: Blob; url: string }>>([])
   const [error, setError] = useState('')
 

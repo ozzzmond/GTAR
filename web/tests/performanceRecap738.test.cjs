@@ -70,27 +70,31 @@ test('no performed songs gives no slides', () => {
   assert.deepEqual(recap.buildRecapSlides(buildSongReport(records, 2027, 12), { year: 2027, month: 12 }), [])
 })
 
-test('year recap: cover, song of the year, top songs, keys and months, new songs, closing line', () => {
+test('year recap: cover, song of the year, top songs, new songs, closing line', () => {
   const slides = recap.buildRecapSlides(buildSongReport(records, 2027), { year: 2027 })
-  assert.deepEqual(slides.map(s => s.id), ['cover', 'song', 'top', 'keys', 'new'])
+  assert.deepEqual(slides.map(s => s.id), ['cover', 'song', 'top', 'new'])
   const cover = textsOf(slides[0])
   assert.ok(cover.includes('2027') && cover.includes('4') && cover.includes('worship services'))
   assert.ok(textsOf(slides[1]).includes('Amazing Grace'))
   assert.ok(textsOf(slides[1]).includes('Performed 4 times'))
   const top = textsOf(slides[2])
   assert.ok(top.includes('Traditional') && top.includes('4×'))
-  assert.ok(textsOf(slides[3]).includes('G') && textsOf(slides[3]).includes('Jan'))
-  assert.ok(textsOf(slides[4]).includes('See you in 2028!'))
+  assert.ok(textsOf(slides[3]).includes('See you in 2028!'))
+  const size = (slide, value) => slide.elements.find(e => e.type === 'text' && e.text === value).size
+  assert.ok(size(slides[0], 'GTAR RECAP') > size(slides[0], '2027'))
+  assert.ok(size(slides[1], 'GTAR RECAP') > size(slides[1], '2027'))
   assert.equal(textsOf(slides[0]).includes('See you in 2028!'), false)
 })
 
-test('month recap has no month chart; a quarter does; slides are deterministic', () => {
+test('no keys slide; month and quarter recaps end with the closing line; slides are deterministic; palette is used', () => {
   const jan = recap.buildRecapSlides(buildSongReport(records, 2027, 1), { year: 2027, month: 1 })
-  assert.equal(jan.some(s => s.id === 'keys') && textsOf(jan.find(s => s.id === 'keys')).includes('Most active month'), false)
+  assert.equal(jan.some(s => s.id === 'keys'), false)
   assert.ok(textsOf(jan[jan.length - 1]).includes('See you next time!'))
   const q1 = recap.buildRecapSlides(buildSongReport(records, 2027, undefined, 1), { year: 2027, quarter: 1 })
-  assert.ok(textsOf(q1.find(s => s.id === 'keys')).includes('Feb'))
   assert.deepEqual(recap.buildRecapSlides(buildSongReport([...records].reverse(), 2027, undefined, 1), { year: 2027, quarter: 1 }), q1)
+  const themed = recap.buildRecapSlides(buildSongReport(records, 2027), { year: 2027 }, { background: '#010203', panel: '#040506', accent: '#070809', text: '#0a0b0c', muted: '#0d0e0f' })
+  assert.equal(themed[0].elements[0].fill, '#010203')
+  assert.equal(JSON.stringify(themed).includes('#1a1408'), false)
 })
 
 test('top 7 only, skipped songs never appear, long titles are wrapped or shortened', () => {

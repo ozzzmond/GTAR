@@ -8,13 +8,16 @@ import type { SongReport, SongReportRow } from './performanceReport'
 export const RECAP_WIDTH = 1080
 export const RECAP_HEIGHT = 1350
 
-export const RECAP_COLORS = {
+export interface RecapPalette { background: string; panel: string; accent: string; text: string; muted: string }
+
+/** Fallback colors, used when the app theme cannot be read. The dialog passes the current GTAR theme instead. */
+export const RECAP_COLORS: RecapPalette = {
   background: '#1a1408',
   panel: '#2b2110',
   accent: '#f59e0b',
   text: '#fff7e6',
   muted: '#c2b08a',
-} as const
+}
 
 export interface RecapRect { type: 'rect'; x: number; y: number; w: number; h: number; fill: string; radius?: number }
 export interface RecapText {
@@ -31,7 +34,7 @@ export interface RecapText {
 }
 export type RecapElement = RecapRect | RecapText
 
-export interface RecapSlide { id: 'cover' | 'song' | 'top' | 'keys' | 'new'; elements: RecapElement[] }
+export interface RecapSlide { id: 'cover' | 'song' | 'top' | 'new'; elements: RecapElement[] }
 
 export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
@@ -53,7 +56,6 @@ const W = RECAP_WIDTH
 const H = RECAP_HEIGHT
 const PAD = 90
 const INNER = W - PAD * 2
-const C = RECAP_COLORS
 
 const text = (x: number, y: number, value: string, size: number, color: string, opts: Partial<Pick<RecapText, 'weight' | 'align' | 'maxWidth'>> = {}): RecapText => ({
   type: 'text', x, y, text: value, size, color, weight: opts.weight ?? 'normal', align: opts.align ?? 'left', maxWidth: opts.maxWidth ?? INNER,
@@ -73,20 +75,20 @@ export function wrapTitle(title: string, maxChars: number): string[] {
   return [first, shorten(words.slice(i).join(' '), maxChars)]
 }
 
-const frame = (label: string, heading: string): RecapElement[] => [
+const frame = (C: RecapPalette, label: string, heading: string): RecapElement[] => [
   rect(0, 0, W, H, C.background),
   rect(0, 0, W, 14, C.accent),
-  text(PAD, 120, 'GTAR RECAP', 34, C.accent, { weight: 'bold' }),
-  text(W - PAD, 120, label, 34, C.muted, { align: 'right', maxWidth: 500 }),
+  text(PAD, 125, 'GTAR RECAP', 50, C.accent, { weight: 'bold', maxWidth: 520 }),
+  text(W - PAD, 125, label, 30, C.muted, { align: 'right', maxWidth: 400 }),
   text(PAD, 215, heading, 56, C.text, { weight: 'bold' }),
 ]
 
-const footer = (line: string): RecapElement[] => [text(W / 2, H - 70, line, 30, C.muted, { align: 'center' })]
+const footer = (C: RecapPalette, line: string): RecapElement[] => [text(W / 2, H - 70, line, 30, C.muted, { align: 'center' })]
 
 const songLine = (row: SongReportRow) => row.artist ? `${row.title} · ${row.artist}` : row.title
 
 /** Slides for the chosen period. Slides with nothing to show are left out; no performed songs gives no slides. */
-export function buildRecapSlides(report: SongReport, period: RecapPeriod): RecapSlide[] {
+export function buildRecapSlides(report: SongReport, period: RecapPeriod, C: RecapPalette = RECAP_COLORS): RecapSlide[] {
   if (report.rows.length === 0) return []
   const label = recapPeriodLabel(period)
   const { highlights } = report
@@ -100,8 +102,8 @@ export function buildRecapSlides(report: SongReport, period: RecapPeriod): Recap
   ]
   slides.push({ id: 'cover', elements: [
     rect(0, 0, W, H, C.background), rect(0, 0, W, 14, C.accent),
-    text(W / 2, 330, 'GTAR RECAP', 44, C.accent, { weight: 'bold', align: 'center' }),
-    text(W / 2, 520, label, 150, C.text, { weight: 'bold', align: 'center' }),
+    text(W / 2, 330, 'GTAR RECAP', 150, C.accent, { weight: 'bold', align: 'center' }),
+    text(W / 2, 500, label, 90, C.text, { weight: 'bold', align: 'center' }),
     ...stat(640, String(report.sessions), report.sessions === 1 ? 'worship service' : 'worship services'),
     ...stat(880, String(report.songsPerformed), report.songsPerformed === 1 ? 'song performed' : 'songs performed'),
     ...stat(1120, String(report.rows.length), report.rows.length === 1 ? 'different song' : 'different songs'),
@@ -109,7 +111,7 @@ export function buildRecapSlides(report: SongReport, period: RecapPeriod): Recap
 
   const top = highlights.topSongs
   const heroLines = top.length === 1 ? wrapTitle(top[0].title, 18) : []
-  const songSlide: RecapElement[] = [...frame(label, top.length === 1 ? 'Song of the period' : 'Top songs')]
+  const songSlide: RecapElement[] = [...frame(C, label, top.length === 1 ? 'Song of the period' : 'Top songs')]
   if (top.length === 1) {
     heroLines.forEach((line, i) => songSlide.push(text(W / 2, 560 + i * 130, line, 110, C.accent, { weight: 'bold', align: 'center' })))
     songSlide.push(text(W / 2, 560 + heroLines.length * 130 + 30, top[0].artist || 'Unknown artist', 48, C.text, { align: 'center' }))
@@ -122,7 +124,7 @@ export function buildRecapSlides(report: SongReport, period: RecapPeriod): Recap
 
   const seven = report.rows.slice(0, 7)
   const maxCount = seven[0].count
-  const topSlide: RecapElement[] = [...frame(label, 'Top 7 songs')]
+  const topSlide: RecapElement[] = [...frame(C, label, 'Top 7 songs')]
   seven.forEach((row, i) => {
     const y = 300 + i * 135
     topSlide.push(text(PAD, y + 50, String(i + 1), 60, C.accent, { weight: 'bold', maxWidth: 70 }))
@@ -133,43 +135,14 @@ export function buildRecapSlides(report: SongReport, period: RecapPeriod): Recap
   })
   slides.push({ id: 'top', elements: topSlide })
 
-  const showMonths = report.months.length >= 2
-  if (highlights.favoriteKey || showMonths) {
-    const keys: RecapElement[] = [...frame(label, 'Keys and activity')]
-    if (highlights.favoriteKey) {
-      keys.push(rect(PAD, 300, showMonths ? INNER / 2 - 15 : INNER, 240, C.panel, 28))
-      keys.push(text(PAD + 40, 385, 'Favorite key', 34, C.muted, { maxWidth: INNER / 2 - 80 }))
-      keys.push(text(PAD + 40, 500, highlights.favoriteKey, 110, C.accent, { weight: 'bold', maxWidth: INNER / 2 - 80 }))
-    }
-    if (highlights.mostActiveMonth !== null && showMonths) {
-      keys.push(rect(PAD + INNER / 2 + 15, 300, INNER / 2 - 15, 240, C.panel, 28))
-      keys.push(text(PAD + INNER / 2 + 55, 385, 'Most active month', 34, C.muted, { maxWidth: INNER / 2 - 95 }))
-      keys.push(text(PAD + INNER / 2 + 55, 490, MONTH_NAMES[highlights.mostActiveMonth - 1], 64, C.accent, { weight: 'bold', maxWidth: INNER / 2 - 95 }))
-    }
-    if (showMonths) {
-      const most = Math.max(...report.months.map(m => m.songsPerformed))
-      const slot = INNER / report.months.length
-      const barW = Math.min(70, slot * 0.6)
-      keys.push(text(PAD, 660, 'Songs performed each month', 36, C.text, { weight: 'bold' }))
-      report.months.forEach((m, i) => {
-        const h = Math.max(10, Math.round(420 * m.songsPerformed / most))
-        const x = PAD + slot * i + (slot - barW) / 2
-        keys.push(rect(x, 1180 - h, barW, h, C.accent, 10))
-        keys.push(text(x + barW / 2, 1150 - h, String(m.songsPerformed), 30, C.text, { align: 'center', maxWidth: slot }))
-        keys.push(text(x + barW / 2, 1230, MONTH_NAMES[m.month - 1].slice(0, 3), 28, C.muted, { align: 'center', maxWidth: slot }))
-      })
-    }
-    slides.push({ id: 'keys', elements: keys })
-  }
-
   if (highlights.newSongs.length > 0) {
-    const fresh: RecapElement[] = [...frame(label, 'New songs')]
+    const fresh: RecapElement[] = [...frame(C, label, 'New songs')]
     const shown = highlights.newSongs.slice(0, 7)
     shown.forEach((row, i) => fresh.push(text(PAD, 360 + i * 105, songLine(row), 46, i % 2 ? C.text : C.accent, { weight: 'bold' })))
     if (highlights.newSongs.length > shown.length) fresh.push(text(PAD, 360 + shown.length * 105, `and ${highlights.newSongs.length - shown.length} more`, 38, C.muted))
     slides.push({ id: 'new', elements: fresh })
   }
 
-  slides[slides.length - 1].elements.push(...footer(closing))
+  slides[slides.length - 1].elements.push(...footer(C, closing))
   return slides
 }
