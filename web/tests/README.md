@@ -334,6 +334,7 @@ New or renamed tests await a human choice of primary category.
 - [songArrangement.test.cjs](songArrangement.test.cjs)
 - [songExport.test.cjs](songExport.test.cjs)
 - [songNavigation626.test.cjs](songNavigation626.test.cjs)
+- [songReportCollapse742.test.cjs](songReportCollapse742.test.cjs)
 - [songbookTagFilter.test.cjs](songbookTagFilter.test.cjs)
 - [songsLibraryMenu.test.cjs](songsLibraryMenu.test.cjs)
 - [stageAutoFollowRender.test.cjs](stageAutoFollowRender.test.cjs)
