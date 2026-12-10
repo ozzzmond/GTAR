@@ -28,6 +28,8 @@ import {
 import { EditorToolbarButton } from './EditorToolbarButton'
 import { EditorHelp } from './menuHelp'
 import { ChordProCodeEditor, type SectionNavigation } from './ChordProCodeEditor'
+import { SectionTagSuggestList } from './SectionTagSuggest'
+import { useSectionTagSuggest } from './useSectionTagSuggest'
 import { DropdownPortal } from './DropdownPortal'
 import { SongLineRenderer } from './SongLineRenderer'
 import { parseGtarSong, standardizeChordProBrackets } from '../utils/songParser'
@@ -892,6 +894,15 @@ export const DesktopEditor: React.FC<DesktopEditorProps> = ({
     }
   }
 
+  const sectionTagSuggest = useSectionTagSuggest((textarea, text, caret) => {
+    handleRawContentChange(text)
+    requestAnimationFrame(() => {
+      textarea.focus()
+      textarea.setSelectionRange(caret, caret)
+      selection.current = { start: caret, end: caret }
+    })
+  })
+
   const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return
     const textarea = e.currentTarget
@@ -1314,11 +1325,12 @@ export const DesktopEditor: React.FC<DesktopEditorProps> = ({
               ref={textareaRef}
               data-testid="editor-raw-textarea"
               value={localRawContent}
-              onChange={(e) => handleRawContentChange(e.target.value)}
+              onChange={(e) => { handleRawContentChange(e.target.value); sectionTagSuggest.refresh(e.currentTarget) }}
+              onBlur={sectionTagSuggest.dismiss}
               placeholder="Enter ChordPro lyrics with [G] chords (e.g. When the [A]night has come) or standalone chord progressions..."
               onBeforeInput={(e) => { selection.current = { start: e.currentTarget.selectionStart, end: e.currentTarget.selectionEnd } }}
-              onSelect={(e) => { selection.current = { start: e.currentTarget.selectionStart, end: e.currentTarget.selectionEnd } }}
-              onKeyDown={handleEditorKeyDown}
+              onSelect={(e) => { selection.current = { start: e.currentTarget.selectionStart, end: e.currentTarget.selectionEnd }; sectionTagSuggest.refresh(e.currentTarget) }}
+              onKeyDown={(e) => { if (!sectionTagSuggest.handleKeyDown(e)) handleEditorKeyDown(e) }}
               spellCheck={false}
               className={
                 editorMode === 'raw'
@@ -1326,6 +1338,8 @@ export const DesktopEditor: React.FC<DesktopEditorProps> = ({
                   : 'sr-only'
               }
             />
+
+            {editorMode === 'raw' && <SectionTagSuggestList open={sectionTagSuggest.open} onPick={sectionTagSuggest.accept} />}
 
             {editorMode === 'code' && (
               <ChordProCodeEditor
