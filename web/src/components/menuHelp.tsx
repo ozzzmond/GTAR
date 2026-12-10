@@ -172,7 +172,7 @@ export const EditorHelp: React.FC<MenuHelpProps> = (props) => (
       ['Save', 'Saves changes to the song and updates device storage (Ctrl+S). The indicator shows whether edits are saved.'],
       ['Brackets []', 'Wraps the selected text in square brackets for chords, or inserts empty brackets if nothing is selected.'],
       ['Insert Section', 'Adds section markers such as [Intro], [Verse], [Chorus], [Bridge], [Solo] or [Outro] at the cursor.'],
-      ['Arrangement (list icon)', 'Sets the order you play the sections. Example: Intro, Verse 1, Chorus, Verse 2, Chorus. Tap the sections in that order, then press Add. In Stage view, PageUp and PageDown follow this order.'],
+      ['Arrangement (list icon)', 'Sets the order you play the sections. Tap the sections in that order, then press Add. In Stage view, PageUp and PageDown follow this order. It is saved in the song as a line like: {meta: arrangement Intro, Verse 1, Chorus, Verse 2, Chorus}'],
       ['Song Details', 'Opens the metadata panel to set key, tempo, time signature, capo, artist and tags.'],
       ['Sections vs Raw View', 'Sections View organizes the song into collapsible blocks. Raw Text View shows the full plain-text ChordPro file.'],
       ['Undo and Redo', 'Steps backward or forward through recent text and metadata changes.'],

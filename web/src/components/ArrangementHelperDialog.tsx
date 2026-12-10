@@ -52,9 +52,10 @@ export function ArrangementHelperDialog({ rawContent, onApply, onClose }: Props)
           <ol className="list-decimal pl-4 space-y-0.5">
             <li>Tap the sections below in the order you play them (tap a section again to repeat it).</li>
             <li>Move or remove steps with the arrows if needed.</li>
-            <li>Press Add arrangement. It is saved with the song.</li>
+            <li>Press Add arrangement. It writes one line like the sample below.</li>
           </ol>
-          <p data-testid="arrangement-example" className="font-semibold text-app-heading">Example: Intro, Verse 1, Chorus, Verse 2, Chorus</p>
+          <p>Sample line saved in the song:</p>
+          <code data-testid="arrangement-example" className="block font-mono text-[11px] text-app-heading break-words">{'{meta: arrangement Intro, Verse 1, Chorus, Verse 2, Chorus}'}</code>
         </div>
 
         {choices.length === 0 ? (
