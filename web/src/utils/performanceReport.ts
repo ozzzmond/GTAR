@@ -41,6 +41,16 @@ export interface SongReport {
   months: MonthSummary[]
 }
 
+/** True when a local date (YYYY-MM-DD) falls in the period: all time, a year, a quarter (1 to 4) of a year, or one month of a year. */
+export function dateInPeriod(performedOn: string, year?: number, month?: number, quarter?: number): boolean {
+  if (year === undefined) return true
+  if (!performedOn.startsWith(`${year}-`)) return false
+  const m = Number(performedOn.slice(5, 7))
+  if (month !== undefined) return m === month
+  if (quarter !== undefined) return Math.ceil(m / 3) === quarter
+  return true
+}
+
 const songKey = (songId: string, title: string, artist: string) =>
   songId && !songId.startsWith('missing:') ? `id:${songId}` : `t:${title.trim().toLowerCase()}|${artist.trim().toLowerCase()}`
 
@@ -67,16 +77,15 @@ function tally(records: PerformanceRecord[]): { rows: SongReportRow[]; songsPerf
  * Performed songs only: songs that were never marked as performed do not appear. Voided records and skipped songs never count.
  * Choose a year, and optionally a month (1 to 12), or neither for all time.
  */
-export function buildSongReport(records: PerformanceRecord[], year?: number, month?: number): SongReport {
+export function buildSongReport(records: PerformanceRecord[], year?: number, month?: number, quarter?: number): SongReport {
   const active = activePerformances(records)
   const years = [...new Set(active.map(r => Number(r.performedOn.slice(0, 4))))].sort((a, b) => b - a)
-  const prefix = year === undefined ? '' : month === undefined ? `${year}-` : `${year}-${String(month).padStart(2, '0')}-`
-  const inPeriod = active.filter(r => r.performedOn.startsWith(prefix))
+  const inPeriod = active.filter(r => dateInPeriod(r.performedOn, year, month, quarter))
   const { rows, songsPerformed } = tally(inPeriod)
 
   const months: MonthSummary[] = []
   if (year !== undefined && month === undefined) {
-    for (let m = 1; m <= 12; m++) {
+    for (let m = quarter === undefined ? 1 : quarter * 3 - 2; m <= (quarter === undefined ? 12 : quarter * 3); m++) {
       const monthRecords = inPeriod.filter(r => Number(r.performedOn.slice(5, 7)) === m)
       if (!monthRecords.length) continue
       const monthTally = tally(monthRecords)
@@ -99,7 +108,7 @@ export function buildSongReport(records: PerformanceRecord[], year?: number, mon
     const key = songKey(entry.songId, entry.title, entry.artist)
     if (!firstSeen.has(key)) firstSeen.set(key, record.performedOn)
   }
-  const newSongs = prefix ? rows.filter(r => firstSeen.get(r.key)!.startsWith(prefix)) : []
+  const newSongs = year === undefined ? [] : rows.filter(r => dateInPeriod(firstSeen.get(r.key)!, year, month, quarter))
 
   const top = rows.length ? rows.filter(r => r.count === rows[0].count) : []
   return {

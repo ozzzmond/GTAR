@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { BarChart3, Download, X } from 'lucide-react'
+import { BarChart3, Download, Image as ImageIcon, X } from 'lucide-react'
 import { readPerformances } from '../utils/performanceHistory'
 import { buildSongReport, type SongReportRow } from '../utils/performanceReport'
 import { performanceCsvFileName, performancesToCsv } from '../utils/performanceCsv'
 import { downloadBlob } from '../utils/songExport'
+import { recapPeriodLabel } from '../utils/performanceRecap'
+import { RecapDialog } from './RecapDialog'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
@@ -18,8 +20,12 @@ export function PerformanceReportDialog({ onClose, returnFocusRef }: Props) {
   const [records] = useState(() => readPerformances())
   const years = useMemo(() => buildSongReport(records).years, [records])
   const [year, setYear] = useState<number | undefined>(() => years[0])
-  const [month, setMonth] = useState<number | undefined>(undefined)
-  const report = useMemo(() => buildSongReport(records, year, month), [records, year, month])
+  // 'all' = whole year, 'q1'..'q4' = a quarter, 'm1'..'m12' = one month
+  const [part, setPart] = useState('all')
+  const month = part.startsWith('m') ? Number(part.slice(1)) : undefined
+  const quarter = part.startsWith('q') ? Number(part.slice(1)) : undefined
+  const [showRecap, setShowRecap] = useState(false)
+  const report = useMemo(() => buildSongReport(records, year, month, quarter), [records, year, month, quarter])
   const { highlights } = report
 
   useEffect(() => {
@@ -29,7 +35,7 @@ export function PerformanceReportDialog({ onClose, returnFocusRef }: Props) {
     return () => { if (typeof element.close === 'function') element.close(); focusTarget?.focus() }
   }, [returnFocusRef])
 
-  const periodLabel = year === undefined ? 'All time' : month === undefined ? String(year) : `${MONTHS[month - 1]} ${year}`
+  const periodLabel = year === undefined ? 'All time' : recapPeriodLabel({ year, month, quarter })
   const songLine = (row: SongReportRow, i: number) => (
     <li key={row.key} className="p-2.5 rounded-xl border border-app-border bg-app-base/50 flex items-center gap-3">
       <span className="w-6 shrink-0 text-center text-xs font-mono font-bold text-app-muted">{i + 1}</span>
@@ -78,7 +84,7 @@ export function PerformanceReportDialog({ onClose, returnFocusRef }: Props) {
             <select
               data-testid="song-report-year"
               value={year ?? ''}
-              onChange={e => { setYear(e.target.value ? Number(e.target.value) : undefined); setMonth(undefined) }}
+              onChange={e => { setYear(e.target.value ? Number(e.target.value) : undefined); setPart('all') }}
               className="min-h-9 rounded-lg border border-app-border bg-app-base px-2 text-xs"
             >
               <option value="">All time</option>
@@ -86,27 +92,42 @@ export function PerformanceReportDialog({ onClose, returnFocusRef }: Props) {
             </select>
           </label>
           <label className="flex items-center gap-2 text-xs font-semibold">
-            Month
+            Period
             <select
-              data-testid="song-report-month"
-              value={month ?? ''}
+              data-testid="song-report-period"
+              value={part}
               disabled={year === undefined}
-              onChange={e => setMonth(e.target.value ? Number(e.target.value) : undefined)}
+              onChange={e => setPart(e.target.value)}
               className="min-h-9 rounded-lg border border-app-border bg-app-base px-2 text-xs disabled:opacity-50"
             >
-              <option value="">All months</option>
-              {MONTHS.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
+              <option value="all">Whole year</option>
+              <optgroup label="Quarter">
+                {[1, 2, 3, 4].map(q => <option key={q} value={`q${q}`}>Q{q}</option>)}
+              </optgroup>
+              <optgroup label="Month">
+                {MONTHS.map((name, i) => <option key={name} value={`m${i + 1}`}>{name}</option>)}
+              </optgroup>
             </select>
           </label>
           <button
             type="button"
             data-testid="song-report-export-csv"
             disabled={report.rows.length === 0}
-            onClick={() => downloadBlob(performanceCsvFileName(year, month), new Blob([performancesToCsv(records, year, month)], { type: 'text/csv;charset=utf-8' }))}
+            onClick={() => downloadBlob(performanceCsvFileName(year, month, quarter), new Blob([performancesToCsv(records, year, month, quarter)], { type: 'text/csv;charset=utf-8' }))}
             className="ui-button min-h-9 px-3 rounded-xl bg-app-button hover:brightness-110 text-app-button-text text-xs font-semibold border border-app-border flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
             Export CSV
+          </button>
+          <button
+            type="button"
+            data-testid="song-report-recap"
+            disabled={report.rows.length === 0 || year === undefined}
+            onClick={() => setShowRecap(true)}
+            className="ui-button min-h-9 px-3 rounded-xl bg-app-action hover:brightness-110 text-app-on-action text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <ImageIcon className="w-3.5 h-3.5" aria-hidden="true" />
+            Create Recap
           </button>
         </div>
 
@@ -144,7 +165,7 @@ export function PerformanceReportDialog({ onClose, returnFocusRef }: Props) {
             )}
 
             <section>
-              <h3 className="text-xs font-semibold mb-1.5">{month === undefined && year !== undefined ? `Most performed in ${year}` : 'Songs performed'}</h3>
+              <h3 className="text-xs font-semibold mb-1.5">{month === undefined && year !== undefined ? `Most performed in ${periodLabel}` : 'Songs performed'}</h3>
               <ul className="space-y-1.5" data-testid="song-report-performed">
                 {report.rows.map(songLine)}
               </ul>
@@ -152,6 +173,7 @@ export function PerformanceReportDialog({ onClose, returnFocusRef }: Props) {
           </>
         )}
       </div>
+      {showRecap && year !== undefined && <RecapDialog report={report} period={{ year, month, quarter }} onClose={() => setShowRecap(false)} />}
     </dialog>
   )
 }
