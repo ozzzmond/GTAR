@@ -318,6 +318,8 @@ New or renamed tests await a human choice of primary category.
 - [releaseFeatureParity672.test.cjs](releaseFeatureParity672.test.cjs)
 - [retiredLegacyShareAndSync453.test.cjs](retiredLegacyShareAndSync453.test.cjs)
 - [scaleBaseline.test.cjs](scaleBaseline.test.cjs)
+- [sectionTagSuggest740.test.cjs](sectionTagSuggest740.test.cjs)
+- [sectionTagSuggestUi740.test.cjs](sectionTagSuggestUi740.test.cjs)
 - [setlistAutoFollow.test.cjs](setlistAutoFollow.test.cjs)
 - [setlistExportSongs646.test.cjs](setlistExportSongs646.test.cjs)
 - [setlistImportQrScan595.test.cjs](setlistImportQrScan595.test.cjs)
