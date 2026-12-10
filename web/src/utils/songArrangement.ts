@@ -100,3 +100,57 @@ export function arrangementPositionLabel(cursor: number, length: number): string
   const width = Math.max(2, String(length).length)
   return `${String(cursor + 1).padStart(width, '0')}/${String(length).padStart(width, '0')}`
 }
+
+export interface ArrangementChoice {
+  /** Text written into the directive, with "#n" when two headers share a name. */
+  readonly label: string
+  readonly title: string
+}
+
+/** Sections the arrangement can use, in chart order. "Back to X" repeat markers are skipped, as the resolver does. */
+export function listArrangementChoices(lines: readonly SongLine[]): ArrangementChoice[] {
+  const titles: string[] = []
+  for (const line of lines) {
+    if (line.type !== 'SECTION_HEADER') continue
+    const title = line.title.trim()
+    if (title && !repeatMarker.test(title)) titles.push(title)
+  }
+  const totals = new Map<string, number>()
+  for (const title of titles) totals.set(normalizeName(title), (totals.get(normalizeName(title)) ?? 0) + 1)
+  const seen = new Map<string, number>()
+  return titles.map(title => {
+    const key = normalizeName(title)
+    const n = (seen.get(key) ?? 0) + 1
+    seen.set(key, n)
+    const clean = title.replace(/[:\s]+$/, '')
+    return { label: (totals.get(key) ?? 0) > 1 ? `${clean}#${n}` : clean, title }
+  })
+}
+
+export function buildArrangementDirective(labels: readonly string[]): string {
+  return `{meta: arrangement ${labels.join(', ')}}`
+}
+
+/**
+ * Writes, replaces or (labels null) removes the arrangement directive. Only that one line changes.
+ * A new directive goes after the leading `{...}` directive lines at the top of the song.
+ */
+export function setArrangementDirective(rawContent: string, labels: readonly string[] | null): string {
+  const eol = rawContent.includes('\r\n') ? '\r\n' : '\n'
+  const lines = rawContent.split(/\r?\n/)
+  const index = lines.findIndex(line => directivePattern.test(line))
+  if (labels === null) {
+    if (index < 0) return rawContent
+    lines.splice(index, 1)
+    return lines.join(eol)
+  }
+  const directive = buildArrangementDirective(labels)
+  if (index >= 0) {
+    lines[index] = directive
+    return lines.join(eol)
+  }
+  let at = 0
+  while (at < lines.length && /^\s*\{[^}]*\}\s*$/.test(lines[at])) at++
+  lines.splice(at, 0, directive)
+  return lines.join(eol)
+}

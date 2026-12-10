@@ -24,6 +24,7 @@ import {
   Layers,
   Undo2,
   Redo2,
+  ListOrdered,
 } from 'lucide-react'
 import { EditorToolbarButton } from './EditorToolbarButton'
 import { EditorHelp } from './menuHelp'
@@ -31,6 +32,7 @@ import { ChordProCodeEditor, type SectionNavigation } from './ChordProCodeEditor
 import { DropdownPortal } from './DropdownPortal'
 import { SongLineRenderer } from './SongLineRenderer'
 import { parseGtarSong, standardizeChordProBrackets } from '../utils/songParser'
+import { ArrangementHelperDialog } from './ArrangementHelperDialog'
 import { TextHistory, indentText, type TextEdit } from '../utils/editorText'
 import { findPreviewSection, scrollRawEditor } from '../utils/editorSectionScroll'
 import { normalizeMusicalKey, canonicalSongKey, keysArePitchEquivalent } from '../utils/musicalKey'
@@ -98,6 +100,7 @@ export const DesktopEditor: React.FC<DesktopEditorProps> = ({
   const sectionNavigationRef = useRef<SectionNavigation>(null)
   const [insertAnchor, setInsertAnchor] = useState<HTMLButtonElement | null>(null)
   const [insertOpen, setInsertOpen] = useState(false)
+  const [arrangementOpen, setArrangementOpen] = useState(false)
 
   // Local editor state initialized from active song
   const [localTitle, setLocalTitle] = useState(song.title || '')
@@ -1155,6 +1158,18 @@ export const DesktopEditor: React.FC<DesktopEditorProps> = ({
                 </div>
               </DropdownPortal>
 
+              <EditorToolbarButton
+                label="Arrangement"
+                aria-label="Arrangement helper"
+                description="Set the playing order of sections (PageUp/PageDown in Stage)"
+                data-testid="editor-arrangement-button"
+                onPointerDown={captureEditorSelection}
+                onClick={() => setArrangementOpen(true)}
+                className="p-1.5 rounded bg-app-surface hover:bg-app-action/20 text-app-section transition-colors cursor-pointer"
+              >
+                <ListOrdered className="w-3.5 h-3.5" />
+              </EditorToolbarButton>
+
               {/* New Blank Song Action with Unsaved Changes Protection */}
               <EditorToolbarButton
                 label="New Song"
@@ -1434,6 +1449,10 @@ export const DesktopEditor: React.FC<DesktopEditorProps> = ({
           </div>
         </div>
       </div>
+
+      {arrangementOpen && (
+        <ArrangementHelperDialog rawContent={localRawContent} onApply={(next) => handleRawContentChange(next)} onClose={() => setArrangementOpen(false)} />
+      )}
 
       {/* Song Metadata & Details Modal */}
       {keyDeletion && (
