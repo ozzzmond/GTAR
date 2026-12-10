@@ -11,6 +11,7 @@ import { detectSongKey } from './songParser'
 import { canonicalSongKey, normalizeMusicalKey } from './musicalKey'
 import { recordBackupStatus } from './backupStatus'
 import { cyrb53, stableStringify } from './contentHash'
+import { readPerformances, sanitizePerformances, type PerformanceRecord } from './performanceHistory'
 import { MAX_SETLIST_DESCRIPTION, MAX_SETLIST_NOTE } from './setlistNotes'
 import { backupExportFileName, formatExportTimestamp, setlistExportFileName } from './exportFilenames'
 
@@ -48,6 +49,8 @@ export interface FullBackupPayload {
   tagColors?: TagColors
   folders?: SetlistFolder[]
   allowedUsers?: string[]
+  /** #734 Confirmed performances; present only when the device has any. Restores always union by id. */
+  performances?: PerformanceRecord[]
 }
 export interface ParsedBackupResult extends BackupSettings {
   /** Settings in v2 groups, also for v1 files (all v1 settings are appearance). */
@@ -64,6 +67,7 @@ export interface ParsedBackupResult extends BackupSettings {
   tagColors?: TagColors
   folders?: SetlistFolder[]
   allowedUsers?: string[]
+  performances?: PerformanceRecord[]
   metadata?: BackupMetadata
   error?: string
 }
@@ -94,7 +98,7 @@ export function normalizeBackupSong(s: Partial<ActiveSongState> & { content?: st
 }
 
 /** Download and clipboard share the same metadata and settings payload. */
-export function createBackupPayload(songs: ActiveSongState[], setlists: WebSetlist[], version = GTAR_APP_VERSION, allowedUsers?: string[], folders?: SetlistFolder[], tagColors?: TagColors): FullBackupPayload {
+export function createBackupPayload(songs: ActiveSongState[], setlists: WebSetlist[], version = GTAR_APP_VERSION, allowedUsers?: string[], folders?: SetlistFolder[], tagColors?: TagColors, performances: PerformanceRecord[] = []): FullBackupPayload {
   const normalized = ensureSongIds(songs).map(normalizeBackupSong)
   const exportedSetlists = bindLegacySetlists(setlists, normalized)
   const partition = partitionSongs(normalized)
@@ -113,6 +117,7 @@ export function createBackupPayload(songs: ActiveSongState[], setlists: WebSetli
     setlists: exportedSetlists,
     ...(tagColors !== undefined ? { tagColors } : {}),
     ...(folders ? { folders } : {}),
+    ...(performances.length ? { performances } : {}),
     ...(allowedUsers && Array.isArray(allowedUsers) ? { allowedUsers } : {})
   }
 }
@@ -181,6 +186,7 @@ export function verifyBackupJson(json: string, payload: FullBackupPayload): Back
   if (stableStringify(parsed.setlists) !== stableStringify(payload.setlists)) throw new Error('Backup verification failed: setlists differ after re-reading the file')
   if (stableStringify(parsed.tagColors) !== stableStringify(payload.tagColors)) throw new Error('Backup verification failed: tag colors differ after re-reading the file')
   if (stableStringify(parsed.folders) !== stableStringify(payload.folders)) throw new Error('Backup verification failed: folders differ after re-reading the file')
+  if (stableStringify(parsed.performances ?? []) !== stableStringify(payload.performances ?? [])) throw new Error('Backup verification failed: performance history differs after re-reading the file')
   if (stableStringify(parsed.settings) !== stableStringify(payload.settings)) throw new Error('Backup verification failed: settings differ after re-reading the file')
   return counts
 }
@@ -195,8 +201,8 @@ export const backupFileName = (date = new Date(), _env?: 'dev' | 'prod') => {
 }
 
 /** Builds the full backup and verifies its bytes before anything is shown, shared or downloaded. */
-export function buildVerifiedBackup(songs: ActiveSongState[], setlists: WebSetlist[], version = GTAR_APP_VERSION, folders?: SetlistFolder[], tagColors?: TagColors): VerifiedBackup {
-  const payload = createBackupPayload(songs, setlists, version, undefined, folders, tagColors)
+export function buildVerifiedBackup(songs: ActiveSongState[], setlists: WebSetlist[], version = GTAR_APP_VERSION, folders?: SetlistFolder[], tagColors?: TagColors, performances: PerformanceRecord[] = readPerformances()): VerifiedBackup {
+  const payload = createBackupPayload(songs, setlists, version, undefined, folders, tagColors, performances)
   const json = JSON.stringify(payload, null, 2)
   const counts = verifyBackupJson(json, payload)
   return { json, fileName: backupFileName(), bytes: new TextEncoder().encode(json).length, counts,
@@ -280,7 +286,7 @@ export function validateBackupEntries(songs: unknown[], setlists: unknown[], emb
 
 const LEGACY_SETTING_FIELDS = ['themeMode', 'customThemeColors', 'factoryThemeOverrides', 'stageSettings'] as const
 const KNOWN_TOP_LEVEL = new Set(['app', 'schemaVersion', 'version', 'exportedAt', 'exportType', 'songCount', 'setlistCount', 'trashCount', 'contentFingerprint',
-  'songs', 'setlists', 'tagColors', 'folders', 'allowedUsers', 'settings', 'metadata', 'setlist', ...LEGACY_SETTING_FIELDS])
+  'songs', 'setlists', 'tagColors', 'folders', 'allowedUsers', 'performances', 'settings', 'metadata', 'setlist', ...LEGACY_SETTING_FIELDS])
 const KNOWN_SONG_FIELDS = new Set(['id', 'title', 'artist', 'key', 'originalKey', 'confirmedChartKey', 'capo', 'bpm', 'time', 'year', 'format',
   'transposeOffset', 'rawContent', 'content', 'tags', 'isFavorite', 'isDeleted', 'createdAt', 'lastOpenedAt', 'isMissing',
   'sharedSourceSongId', 'sharedSourceRevision', 'sharedSourcePublisherId', 'sharedSourcePublisherName', 'publishedCatalogSongId'])
@@ -390,6 +396,12 @@ export function parseBackupJson(rawText: string, options: BackupParseOptions = {
     }
     const tagColors = data.tagColors as TagColors | undefined
     if (tagColors !== undefined && !validTagColors(tagColors)) errors.push('tagColors: expected canonical tags mapped to six-digit hex colors')
+    let performances: PerformanceRecord[] | undefined
+    if (!single && !Array.isArray(data) && data.performances !== undefined) {
+      const cleaned = sanitizePerformances(data.performances)
+      if (cleaned.rejected > 0) errors.push(`performances: ${cleaned.rejected} invalid record(s)`)
+      else performances = cleaned.records
+    }
     const folders: SetlistFolder[] | undefined = data.folders
     if (folders !== undefined) {
       if (!Array.isArray(folders)) errors.push('folders: must be an array')
@@ -491,6 +503,7 @@ export function parseBackupJson(rawText: string, options: BackupParseOptions = {
       setlists: bindLegacySetlists(boundIncoming, combined),
       ...(tagColors !== undefined ? { tagColors } : {}),
       ...(folders ? { folders } : {}),
+      ...(performances ? { performances } : {}),
       metadata,
       ...(allowedUsers ? { allowedUsers } : {}) }
   } catch (err) { return invalid([err instanceof Error ? err.message : 'Invalid JSON']) }

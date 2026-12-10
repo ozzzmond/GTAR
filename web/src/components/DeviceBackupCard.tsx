@@ -1,3 +1,4 @@
+import { writePerformances } from '../utils/performanceHistory'
 import { stableStringify } from '../utils/contentHash'
 import { useTagLibrary } from '../utils/tagLibraryContext'
 import type { TagColors } from '../utils/songTags'
@@ -357,6 +358,8 @@ export const DeviceBackupCard: React.FC<DeviceBackupCardProps> = ({
         onImportAllSongs(parsed.songs)
       }
 
+      // #734: performance history is only ever added to (union by id), by merge and replace alike.
+      if (parsed.performances?.length) writePerformances(parsed.performances)
       // #251: success is claimed only after the saved library is read back and matches the backup.
       // #453 D6: a merge keeps setlists this device changed; the read-back check expects exactly that, and they are named below.
       let keptSetlists: string[] = []

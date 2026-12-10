@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertTriangle, ArrowDown, ArrowUp, ChevronRight, Download, ListMusic, Music, PanelRight, Pencil, Play, Search, Share2, StickyNote, Trash2, X } from 'lucide-react'
+import { AlertTriangle, ArrowDown, ArrowUp, ChevronRight, ClipboardCheck, Download, ListMusic, Music, PanelRight, Pencil, Play, Search, Share2, StickyNote, Trash2, X } from 'lucide-react'
 import type { ActiveSongState, SetlistFolder, WebSetlist } from '../types/gtar'
 import { resolveSetlistExportScope, resolveSetlistSongIndexed, songIdIndex } from '../utils/setlistSongs'
 import { transposeContext } from '../utils/songKeySemantics'
 import { ExportSongsDialog } from './ExportSongsDialog'
+import { PerformanceDialog } from './PerformanceDialog'
 import { MAX_SETLIST_DESCRIPTION, MAX_SETLIST_NOTE } from '../utils/setlistNotes'
 import { SetlistsHelp } from './menuHelp'
 import { MultiSongSetlistPicker } from './MultiSongSetlistPicker'
@@ -202,6 +203,7 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
   }, [openSetlist, shortcutsBlocked])
   const songIndex = useMemo(() => songIdIndex(songs), [songs])
   const [exportSetlistId, setExportSetlistId] = useState<string | number | null>(null)
+  const [performanceSetlistId, setPerformanceSetlistId] = useState<string | number | null>(null)
   const [editingDescription, setEditingDescription] = useState(false)
   const [descriptionInput, setDescriptionInput] = useState('')
   const [editingNoteEntryId, setEditingNoteEntryId] = useState<string | null>(null)
@@ -409,6 +411,15 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
                   <Share2 className="w-4 h-4" aria-hidden="true" />
                 </button>
               )}
+              <button
+                type="button"
+                data-testid="workspace-mark-performed"
+                aria-label="Mark as Performed"
+                onClick={() => setPerformanceSetlistId(targetSetlist.id)}
+                className="ui-button min-h-11 min-w-11 rounded-xl border border-app-border bg-app-button text-app-action hover:brightness-110 flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+              >
+                <ClipboardCheck className="w-4 h-4" aria-hidden="true" />
+              </button>
               <button
                 type="button"
                 data-testid="workspace-export-setlist-songs"
@@ -927,6 +938,14 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
           allSongs={songs}
           onAddSongs={handlePickerAdd}
           triggerRef={searchTriggerRef}
+        />
+      )}
+      {openSetlist && performanceSetlistId !== null && String(openSetlist.id) === String(performanceSetlistId) && (
+        <PerformanceDialog
+          key={String(openSetlist.id)}
+          setlist={openSetlist}
+          songs={songs}
+          onClose={() => setPerformanceSetlistId(null)}
         />
       )}
       {exportTargetSetlist && exportScope && (
