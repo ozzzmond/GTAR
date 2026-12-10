@@ -228,6 +228,7 @@ New or renamed tests await a human choice of primary category.
 - [anonymousSetlistSharing433.test.cjs](anonymousSetlistSharing433.test.cjs)
 - [appModalsReducer.test.cjs](appModalsReducer.test.cjs)
 - [appStartVersionLog.test.cjs](appStartVersionLog.test.cjs)
+- [arrangementHelper741.test.cjs](arrangementHelper741.test.cjs)
 - [backupRestoreCenterMenu.test.cjs](backupRestoreCenterMenu.test.cjs)
 - [backupV2Scale.test.cjs](backupV2Scale.test.cjs)
 - [bandSyncAmbiguousAnchor674.test.cjs](bandSyncAmbiguousAnchor674.test.cjs)
