@@ -1003,7 +1003,7 @@ export const Header: React.FC<HeaderProps> = ({
         <TvPresentationModal isOpen onClose={closeAdvancedToolsDialog} />
       )}
       {advancedToolsDialog === 'reports' && (
-        <PerformanceReportDialog setlists={setlists} songs={allSongs ?? []} onClose={closeAdvancedToolsDialog} returnFocusRef={advancedToolsButtonRef} />
+        <PerformanceReportDialog onClose={closeAdvancedToolsDialog} returnFocusRef={advancedToolsButtonRef} />
       )}
       {cloudBackupBuildEnabled && advancedToolsDialog === 'cloud-backup' && (
         <React.Suspense fallback={null}>

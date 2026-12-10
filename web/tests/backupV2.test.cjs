@@ -198,10 +198,10 @@ test('invalid, incomplete and corrupted backups are rejected before any write', 
 test('fields this version does not know are reported, not silently dropped', async () => {
   const payload = JSON.parse(JSON.stringify(jb.createBackupPayload([{ id: 'a', title: 'A', rawContent: 'x' }], [{ id: 's', name: 'S', songs: [{ id: 'a', title: 'A' }] }])))
   delete payload.contentFingerprint // a hand-made or older file; an edited v2 file with a fingerprint is rejected (F4)
-  payload.futureThing = 1; payload.songs[0].mood = 'happy'; payload.setlists[0].color = 'red'; payload.setlists[0].songs[0].note = 'n'
+  payload.futureThing = 1; payload.songs[0].mood = 'happy'; payload.setlists[0].color = 'red'; payload.setlists[0].songs[0].cue = 'n'
   const parsed = jb.parseBackupJson(JSON.stringify(payload))
   assert.equal(parsed.isValid, true, parsed.error)
-  assert.deepEqual(parsed.ignoredFields, ['futureThing', 'setlists[].color', 'setlists[].songs[].note', 'songs[].mood'])
+  assert.deepEqual(parsed.ignoredFields, ['futureThing', 'setlists[].color', 'setlists[].songs[].cue', 'songs[].mood'])
 })
 
 test('legacy setlists[].songIds is reported as a skipped legacy field, not as unknown data, and no setlist song is lost', () => {

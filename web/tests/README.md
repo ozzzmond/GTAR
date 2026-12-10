@@ -323,6 +323,7 @@ New or renamed tests await a human choice of primary category.
 - [setlistIntegratedOptionsRevamp579.test.cjs](setlistIntegratedOptionsRevamp579.test.cjs)
 - [setlistMembershipIndex.test.cjs](setlistMembershipIndex.test.cjs)
 - [setlistMergeConflictSkip.test.cjs](setlistMergeConflictSkip.test.cjs)
+- [setlistNotes735.test.cjs](setlistNotes735.test.cjs)
 - [setlistShareSwipe346.test.cjs](setlistShareSwipe346.test.cjs)
 - [setlistTrashAppWiring.test.cjs](setlistTrashAppWiring.test.cjs)
 - [setlistUiSimplification649.test.cjs](setlistUiSimplification649.test.cjs)

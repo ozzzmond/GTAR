@@ -158,26 +158,33 @@ test('only the Mark as Performed dialog and restore paths write history; no netw
   assert.doesNotMatch(source, /\bfetch\(|XMLHttpRequest|WebSocket|sendBeacon/)
 })
 
-test('song report counts performed songs by year, lists unperformed setlist songs with 0, ignores void and skipped', () => {
+test('song report: performed songs only, by year and month, with highlights; void and skipped never count', () => {
   const { buildSongReport } = require('../src/utils/performanceReport.ts')
   const rs = [
     record({ id: 'a', performedOn: '2027-01-03' }),
     record({ id: 'b', performedOn: '2027-01-10', skippedEntryIds: new Set(['e2']) }),
     record({ id: 'c', performedOn: '2026-12-27' }),
+    record({ id: 'e', performedOn: '2027-03-07', skippedEntryIds: new Set(['e1']) }),
     { ...record({ id: 'd', performedOn: '2027-01-17' }), voidedAt: '2027-01-18T00:00:00Z' },
   ]
-  const lists = [{ id: 'sl1', name: 'Sunday', songs: setlist.songs }, { id: 'sl9', name: 'Gone', isDeleted: true, songs: [{ id: 's2', entryId: 'x', position: 0, title: 'Still', artist: 'Hillsong' }] }]
-  const all = buildSongReport(rs, lists, songs)
+  const all = buildSongReport(rs)
   assert.deepEqual(all.years, [2027, 2026])
   assert.equal(all.rows.find(r => r.title === 'Amazing Grace').count, 3)
-  assert.equal(all.rows.find(r => r.title === 'Still').count, 2)
-  assert.deepEqual(all.rows.find(r => r.title === 'Still').setlists, ['Sunday'])
-  const y27 = buildSongReport(rs, lists, songs, 2027)
-  assert.equal(y27.sessions, 2)
+  assert.equal(all.rows.find(r => r.title === 'Still').count, 3)
+  assert.equal(all.rows.some(r => r.title === 'Missing Song'), false, 'songs never performed do not appear')
+  const y27 = buildSongReport(rs, 2027)
+  assert.equal(y27.sessions, 3)
   assert.equal(y27.rows.find(r => r.title === 'Amazing Grace').count, 2)
-  assert.equal(y27.rows.find(r => r.title === 'Still').count, 1)
-  assert.equal(y27.rows.find(r => r.title === 'Amazing Grace').lastPerformedOn, '2027-01-10')
-  const none = buildSongReport([], lists, songs)
-  assert.deepEqual(none.rows.map(r => r.count), [0, 0, 0])
-  assert.deepEqual(buildSongReport([...rs].reverse(), lists, songs, 2027), y27)
+  assert.deepEqual(y27.months.map(m => [m.month, m.sessions, m.songsPerformed]), [[1, 2, 3], [3, 1, 1]])
+  assert.equal(y27.highlights.mostActiveMonth, 1)
+  assert.equal(y27.highlights.favoriteKey, 'A')
+  const jan = buildSongReport(rs, 2027, 1)
+  assert.equal(jan.sessions, 2)
+  assert.equal(jan.months.length, 0)
+  assert.deepEqual(jan.highlights.topSongs.map(s => s.title), ['Amazing Grace'])
+  assert.deepEqual(buildSongReport(rs, 2027, 2).rows, [])
+  // songs first performed in 2026-12 are not "new" in 2027
+  assert.deepEqual(y27.highlights.newSongs, [])
+  assert.equal(buildSongReport(rs, 2026).highlights.newSongs.length, 2)
+  assert.deepEqual(buildSongReport([...rs].reverse(), 2027), y27)
 })
