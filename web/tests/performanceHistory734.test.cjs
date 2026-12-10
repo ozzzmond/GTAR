@@ -188,3 +188,27 @@ test('song report: performed songs only, by year and month, with highlights; voi
   assert.equal(buildSongReport(rs, 2026).highlights.newSongs.length, 2)
   assert.deepEqual(buildSongReport([...rs].reverse(), 2027), y27)
 })
+
+test('CSV export: one row per song entry, period filter, quoting, formula guard, no voided records', () => {
+  const { performancesToCsv, performanceCsvFileName, csvCell } = require('../src/utils/performanceCsv.ts')
+  const tricky = { ...setlist, name: 'Sunday, "Main"' }
+  const rs = [
+    record({ id: 'a', performedOn: '2027-01-03', setlist: tricky, skippedEntryIds: new Set(['e2']) }),
+    record({ id: 'b', performedOn: '2027-02-07' }),
+    { ...record({ id: 'c', performedOn: '2027-01-10' }), voidedAt: '2027-01-11T00:00:00Z' },
+  ]
+  const jan = performancesToCsv(rs, 2027, 1)
+  assert.equal(jan.charCodeAt(0), 0xFEFF)
+  const lines = jan.slice(1).trim().split('\r\n')
+  assert.equal(lines[0], 'date,setlist,position,song,artist,key,status,record_id')
+  assert.equal(lines.length, 1 + 3)
+  assert.match(lines[1], /^2027-01-03,"Sunday, ""Main""",1,Amazing Grace,Traditional,A,played,a$/)
+  assert.match(lines[2], /,2,Still,Hillsong,D,skipped,a$/)
+  assert.equal(performancesToCsv(rs, 2027).slice(1).trim().split('\r\n').length, 1 + 6)
+  assert.equal(performancesToCsv(rs, 2027, 3).slice(1).trim(), 'date,setlist,position,song,artist,key,status,record_id')
+  assert.equal(csvCell('=HYPERLINK("x")'), '"\'=HYPERLINK(""x"")"')
+  assert.equal(csvCell('-5'), "'-5")
+  assert.equal(performanceCsvFileName(), 'gtar-performances-all-time.csv')
+  assert.equal(performanceCsvFileName(2027, 3), 'gtar-performances-2027-03.csv')
+  assert.equal(performancesToCsv(rs, 2027, 1), performancesToCsv([...rs].reverse(), 2027, 1))
+})

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { BarChart3, X } from 'lucide-react'
+import { BarChart3, Download, X } from 'lucide-react'
 import { readPerformances } from '../utils/performanceHistory'
 import { buildSongReport, type SongReportRow } from '../utils/performanceReport'
+import { performanceCsvFileName, performancesToCsv } from '../utils/performanceCsv'
+import { downloadBlob } from '../utils/songExport'
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
@@ -96,6 +98,16 @@ export function PerformanceReportDialog({ onClose, returnFocusRef }: Props) {
               {MONTHS.map((name, i) => <option key={name} value={i + 1}>{name}</option>)}
             </select>
           </label>
+          <button
+            type="button"
+            data-testid="song-report-export-csv"
+            disabled={report.rows.length === 0}
+            onClick={() => downloadBlob(performanceCsvFileName(year, month), new Blob([performancesToCsv(records, year, month)], { type: 'text/csv;charset=utf-8' }))}
+            className="ui-button min-h-9 px-3 rounded-xl bg-app-button hover:brightness-110 text-app-button-text text-xs font-semibold border border-app-border flex items-center gap-1.5 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          >
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            Export CSV
+          </button>
         </div>
 
         {report.rows.length === 0 ? (
