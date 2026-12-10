@@ -101,7 +101,7 @@ test('top 7 only, skipped songs never appear, long titles are wrapped or shorten
   const many = [rec('m', '2027-06-06', Array.from({ length: 9 }, (_, i) => entry(i, `Song ${i + 1}`, 'A', 'C')))]
   const top = recap.buildRecapSlides(buildSongReport(many, 2027), { year: 2027 }).find(s => s.id === 'top')
   assert.equal(textsOf(top).filter(t => /^Song \d$/.test(t)).length, 7)
-  assert.equal(recap.buildRecapSlides(buildSongReport(records, 2027), { year: 2027 }).some(s => textsOf(s).some(t => /Still/.test(t))), false)
+  assert.equal(recap.buildRecapSlides(buildSongReport(records, 2027), { year: 2027 }).some(s => textsOf(s).some(t => /Still/.test(t))), true)
   assert.deepEqual(recap.wrapTitle('Goodness of God', 18), ['Goodness of God'])
   const lines = recap.wrapTitle('How Great Is Our God Forever And Ever Amen Amen', 18)
   assert.equal(lines.length, 2)

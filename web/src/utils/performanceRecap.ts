@@ -3,7 +3,7 @@
  * This file only describes the slides (text and rectangles with positions). It is pure and deterministic;
  * recapRender.ts draws them on a canvas inside the device. Nothing is sent anywhere.
  */
-import type { SongReport, SongReportRow } from './performanceReport'
+import type { SongReport } from './performanceReport'
 
 export const RECAP_WIDTH = 1080
 export const RECAP_HEIGHT = 1350
