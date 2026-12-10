@@ -44,10 +44,18 @@ export function ArrangementHelperDialog({ rawContent, onApply, onClose }: Props)
           <h2 className="flex items-center gap-2 text-sm font-bold"><ListOrdered className="w-4 h-4" aria-hidden="true" />Arrangement helper</h2>
           <button type="button" aria-label="Close" onClick={onClose} className="p-1.5 rounded cursor-pointer"><X className="w-4 h-4" /></button>
         </div>
-        <p className="text-xs text-app-muted">
-          An arrangement is the order you actually play the sections, for example Intro, Verse 1, Chorus, Verse 2, Chorus. In Stage view,
-          PageUp and PageDown follow this order instead of the order written in the chart. Only one line is added to the song text.
-        </p>
+        <div data-testid="arrangement-intro" className="rounded-xl border border-app-border bg-app-base/50 p-2.5 text-xs text-app-muted space-y-1.5">
+          <p>
+            Arrangement is the order you actually play the sections, for example Intro, Verse 1, Chorus, Verse 2, Chorus.
+            In Stage view, PageUp and PageDown follow this order instead of the order written in the chart.
+          </p>
+          <ol className="list-decimal pl-4 space-y-0.5">
+            <li>Tap the sections below in the order you play them (tap a section again to repeat it).</li>
+            <li>Move or remove steps with the arrows if needed.</li>
+            <li>Press Add arrangement. One line is saved in the song text:</li>
+          </ol>
+          <code className="block font-mono text-[11px] text-app-heading break-words">{'{meta: arrangement Intro, Verse 1, Chorus#1, Verse 2, Chorus#2}'}</code>
+        </div>
 
         {choices.length === 0 ? (
           <p data-testid="arrangement-no-sections" className="text-xs text-app-muted">This song has no section headers yet. Add tags like [Verse 1] or [Chorus] first.</p>

@@ -65,7 +65,7 @@ const MENUS = [
   ['SetlistManagerHelp', { showFolder: true }, 'Setlist Manager Help', ['Setlist', 'Folder', 'Play Setlist in Stage', 'Delete Setlist', 'Search Songs', 'Order']],
   ['StagePreviewHelp', {}, 'Stage Preview Help', ['Editor', 'Metronome and Tuner', 'Key', 'Chords / NNS', 'Auto-scroll', 'Stage Options', 'Cast', 'Fullscreen']],
   ['StageOptionsHelp', { showQuickJump: true }, 'Stage Options Help', ['Auto-Scroll Speed', 'Notation Mode', 'Text size and style', 'Layout and controls', 'Keep Screen Awake', 'Fullscreen Mode', 'TV & Second Screen', 'Setlist Quick-Jump']],
-  ['EditorHelp', {}, 'Editor Help', ['Save', 'Brackets []', 'Insert Section', 'Song Details', 'Sections vs Raw View', 'Undo and Redo', 'Clipboard tools', 'New Song']],
+  ['EditorHelp', {}, 'Editor Help', ['Save', 'Brackets []', 'Insert Section', 'Arrangement (list icon)', 'Song Details', 'Sections vs Raw View', 'Undo and Redo', 'Clipboard tools', 'New Song']],
   ['ThemeHelp', {}, 'Stage Color Theme Help', ['Theme selection', 'Light Mode', 'Dark Mode', 'Not Assigned', 'Customize This Theme', 'Save', 'Apply']],
   ['ImportSongsHelp', {}, 'Import Songs Help', ['Supported formats', 'Folder import', 'OnSong files', 'Duplicate handling']],
   ['ExportSongsHelp', {}, 'Export Songs Help', ['Export formats', 'Saved vs Transposed key', 'Song filtering', 'Bulk selection', 'Export action']],
