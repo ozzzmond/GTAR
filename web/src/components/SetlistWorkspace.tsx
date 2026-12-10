@@ -580,11 +580,11 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
                           aria-label={`Note for ${entry.title}`}
                           data-testid={`workspace-entry-note-input-${idx}`}
                           placeholder="Example: Acoustic intro only"
-                          className="w-full sm:flex-1 min-h-11 px-3 rounded-lg border border-app-border bg-app-base text-sm text-app-heading focus:outline-none focus:border-app-action"
+                          className="w-full sm:flex-1 min-h-9 px-3.5 rounded-xl border border-app-border bg-app-base text-sm text-app-heading focus:outline-none focus:border-app-action"
                         />
                         <div className="flex gap-2">
-                          <button type="submit" data-testid={`workspace-entry-note-save-${idx}`} className="min-h-11 px-4 rounded-lg bg-app-action text-app-on-action text-sm font-semibold cursor-pointer">Save</button>
-                          <button type="button" onClick={() => setEditingNoteEntryId(null)} className="min-h-11 px-3 rounded-lg bg-app-base text-app-muted text-sm cursor-pointer">Cancel</button>
+                          <button type="submit" data-testid={`workspace-entry-note-save-${idx}`} className={`${touch} px-3.5 rounded-xl bg-app-action hover:brightness-110 text-app-on-action text-xs font-bold transition-colors flex items-center justify-center shadow-sm cursor-pointer`}>Save</button>
+                          <button type="button" onClick={() => setEditingNoteEntryId(null)} className={`ui-button ${touch} px-3.5 rounded-xl bg-app-button hover:brightness-110 text-app-button-text text-xs font-semibold border border-app-border transition-colors flex items-center justify-center cursor-pointer`}>Cancel</button>
                         </div>
                       </form>
                     ) : targetSetlist.songs[idx].note ? (
