@@ -191,7 +191,7 @@ export const ChordProCodeEditor: React.FC<ChordProCodeEditorProps> = ({
     handleSectionTextChange(sectionId, text)
     activeSelectionRef.current = { selectionStart: section.startChar + caret, selectionEnd: section.startChar + caret }
     onSelectRange(section.startChar + caret, section.startChar + caret)
-  })
+  }, () => rawContent)
 
   return (
     <div className="relative flex-1 flex flex-col h-full overflow-hidden bg-app-base" data-testid="chordpro-code-editor">

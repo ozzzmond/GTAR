@@ -28,7 +28,7 @@ export function SectionTagSuggestList({ open, onPick }: { open: Open | null; onP
           onMouseDown={(e) => { e.preventDefault(); onPick(name) }}
           className={`px-2.5 py-1.5 rounded font-mono text-xs cursor-pointer ${i === open.index ? 'bg-app-action/20 text-app-action font-bold' : 'text-app-text'}`}
         >
-          [{name}]
+          {open.context.kind === 'arrangement' ? name : `[${name}]`}
         </div>
       ))}
     </div>

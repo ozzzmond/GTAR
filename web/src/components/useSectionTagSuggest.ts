@@ -8,18 +8,18 @@ import type { SectionTagOpen as Open } from './SectionTagSuggest'
  * #740: suggestion state for a textarea. `apply` must write the new text through the editor's own change handler and
  * place the caret, so history, key checks and sync behave as for any other edit.
  */
-export function useSectionTagSuggest(apply: (textarea: HTMLTextAreaElement, text: string, caret: number) => void) {
+export function useSectionTagSuggest(apply: (textarea: HTMLTextAreaElement, text: string, caret: number) => void, getDocument?: () => string) {
   const [open, setOpen] = useState<Open | null>(null)
   const openRef = useRef<Open | null>(null)
   const set = useCallback((next: Open | null) => { openRef.current = next; setOpen(next) }, [])
 
   const refresh = useCallback((textarea: HTMLTextAreaElement) => {
     if (textarea.selectionStart !== textarea.selectionEnd) return set(null)
-    const context = getSectionTagContext(textarea.value, textarea.selectionStart)
+    const context = getSectionTagContext(textarea.value, textarea.selectionStart, getDocument?.())
     if (!context) return set(null)
     const prev = openRef.current
     set({ context, point: getCaretPoint(textarea, context.start), index: prev && prev.textarea === textarea && prev.context.query === context.query ? prev.index : 0, textarea })
-  }, [set])
+  }, [set, getDocument])
 
   // The list is anchored to the caret; scrolling or resizing would leave it behind, so close it.
   const isOpen = open !== null

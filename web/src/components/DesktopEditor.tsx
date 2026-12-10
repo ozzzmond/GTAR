@@ -901,7 +901,7 @@ export const DesktopEditor: React.FC<DesktopEditorProps> = ({
       textarea.setSelectionRange(caret, caret)
       selection.current = { start: caret, end: caret }
     })
-  })
+  }, () => localRawContent)
 
   const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return
