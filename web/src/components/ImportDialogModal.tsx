@@ -1,3 +1,4 @@
+import { writePerformances } from '../utils/performanceHistory'
 import { previewBackupImport, confirmImportAsNew } from '../utils/legacyImport'
 import React, { useRef, useState } from 'react'
 import { FolderOpen, FileText, FolderUp, X, Check, AlertCircle } from 'lucide-react'
@@ -143,6 +144,8 @@ export const ImportDialogModal: React.FC<ImportDialogModalProps> = ({
             return
           }
           if (parsed.isValid) {
+            // #734: performance history is only ever added to (union by id).
+            if (parsed.performances?.length) writePerformances(parsed.performances)
             // A. Single Setlist package (.json)
             if (parsed.isSingleSetlist && parsed.setlists.length > 0) {
               const result = onImportSingleSetlist ? onImportSingleSetlist(parsed.setlists[0], parsed.songs as ActiveSongState[])
