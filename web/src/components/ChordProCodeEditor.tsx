@@ -14,6 +14,8 @@ import {
 } from '../utils/chordProSections'
 import { indentText } from '../utils/editorText'
 import { scrollEditorPane } from '../utils/editorSectionScroll'
+import { SectionTagSuggestList } from './SectionTagSuggest'
+import { useSectionTagSuggest } from './useSectionTagSuggest'
 
 export interface SectionNavigation {
   scrollToSection: (sectionId: string) => void
@@ -182,8 +184,18 @@ export const ChordProCodeEditor: React.FC<ChordProCodeEditorProps> = ({
     onChange(reconstructed)
   }
 
+  const sectionTagSuggest = useSectionTagSuggest((textarea, text, caret) => {
+    const sectionId = Object.keys(textareaRefs.current).find(id => textareaRefs.current[id] === textarea)
+    const section = parsedSections.sections.find(s => s.id === sectionId)
+    if (!section || sectionId === undefined) return
+    handleSectionTextChange(sectionId, text)
+    activeSelectionRef.current = { selectionStart: section.startChar + caret, selectionEnd: section.startChar + caret }
+    onSelectRange(section.startChar + caret, section.startChar + caret)
+  }, () => rawContent)
+
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-app-base" data-testid="chordpro-code-editor">
+    <div className="relative flex-1 flex flex-col h-full overflow-hidden bg-app-base" data-testid="chordpro-code-editor">
+      <SectionTagSuggestList open={sectionTagSuggest.open} onPick={sectionTagSuggest.accept} />
       {/* Code Editor Sub-Toolbar */}
       <div className="px-3 py-1.5 bg-app-surface/60 border-b border-app-border flex items-center justify-between text-xs shrink-0 select-none">
         <div className="flex items-center gap-2">
@@ -354,14 +366,17 @@ export const ChordProCodeEditor: React.FC<ChordProCodeEditorProps> = ({
                     data-testid={`section-textarea-${section.id}`}
                     aria-label={`Content of section ${section.cleanLabel}`}
                     value={section.fullText}
-                    onChange={(e) => handleSectionTextChange(section.id, e.target.value, e.currentTarget)}
+                    onChange={(e) => { handleSectionTextChange(section.id, e.target.value, e.currentTarget); sectionTagSuggest.refresh(e.currentTarget) }}
+                    onBlur={sectionTagSuggest.dismiss}
                     onBeforeInput={onBeforeInput}
                     onSelect={(e) => {
                       const target = e.currentTarget
                       onSelectRange(section.startChar + target.selectionStart, section.startChar + target.selectionEnd)
+                      sectionTagSuggest.refresh(target)
                       onSelect?.(e)
                     }}
                     onKeyDown={(e) => {
+                      if (sectionTagSuggest.handleKeyDown(e)) return
                       if (e.key === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
                         e.preventDefault()
                         const textarea = e.currentTarget
