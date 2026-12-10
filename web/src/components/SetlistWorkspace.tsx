@@ -461,10 +461,11 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
                     data-testid={`workspace-entry-${idx}`}
                     aria-disabled={unavailable ? 'true' : undefined}
                     onClick={open}
-                    className={`ui-song-card group flex items-center justify-between gap-2 sm:gap-3 py-1.5 px-2.5 sm:p-3 rounded-xl bg-app-song border border-app-border transition-all shadow-sm ${
+                    className={`ui-song-card group py-1.5 px-2.5 sm:p-3 rounded-xl bg-app-song border border-app-border transition-all shadow-sm ${
                       unavailable ? 'opacity-60 cursor-not-allowed' : 'hover:brightness-95 cursor-pointer'
                     }`}
                   >
+                    <div className="flex items-center justify-between gap-2 sm:gap-3">
                     <div className="flex items-center gap-2.5 min-w-0 flex-1">
                       <span className="w-5 sm:w-6 shrink-0 text-center text-xs font-mono font-bold text-app-muted group-hover:text-app-link">
                         {idx + 1}
@@ -488,35 +489,6 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
                             </span>
                           )}
                         </div>
-                        {editingNoteEntryId === targetSetlist.songs[idx].entryId ? (
-                          <form
-                            onClick={e => e.stopPropagation()}
-                            onSubmit={e => {
-                              e.preventDefault()
-                              if (onSetEntryNote?.(targetSetlist.id, targetSetlist.songs[idx].entryId, noteInput)) setEditingNoteEntryId(null)
-                            }}
-                            className="mt-1 flex items-center gap-1.5"
-                          >
-                            <input
-                              type="text"
-                              autoFocus
-                              maxLength={MAX_SETLIST_NOTE}
-                              value={noteInput}
-                              onChange={e => setNoteInput(e.target.value)}
-                              onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setEditingNoteEntryId(null) } }}
-                              aria-label={`Note for ${entry.title}`}
-                              data-testid={`workspace-entry-note-input-${idx}`}
-                              placeholder="Example: Acoustic intro only"
-                              className="px-2 py-0.5 rounded border border-app-border bg-app-base text-xs text-app-heading min-w-0 flex-1 focus:outline-none focus:border-app-action"
-                            />
-                            <button type="submit" data-testid={`workspace-entry-note-save-${idx}`} className="min-h-9 px-2 rounded bg-app-action text-app-on-action text-xs font-semibold cursor-pointer">Save</button>
-                            <button type="button" onClick={() => setEditingNoteEntryId(null)} className="min-h-9 px-1.5 rounded bg-app-base text-app-muted text-xs cursor-pointer">Cancel</button>
-                          </form>
-                        ) : targetSetlist.songs[idx].note ? (
-                          <div data-testid={`workspace-entry-note-${idx}`} className="mt-0.5 text-[11px] sm:text-xs text-app-accent truncate">
-                            {targetSetlist.songs[idx].note}
-                          </div>
-                        ) : null}
                       </div>
                     </div>
 
@@ -588,6 +560,38 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
                         </button>
                       )}
                     </div>
+                    </div>
+                    {editingNoteEntryId === targetSetlist.songs[idx].entryId ? (
+                      <form
+                        onClick={e => e.stopPropagation()}
+                        onSubmit={e => {
+                          e.preventDefault()
+                          if (onSetEntryNote?.(targetSetlist.id, targetSetlist.songs[idx].entryId, noteInput)) setEditingNoteEntryId(null)
+                        }}
+                        className="mt-2 flex flex-col sm:flex-row sm:items-center gap-2"
+                      >
+                        <input
+                          type="text"
+                          autoFocus
+                          maxLength={MAX_SETLIST_NOTE}
+                          value={noteInput}
+                          onChange={e => setNoteInput(e.target.value)}
+                          onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setEditingNoteEntryId(null) } }}
+                          aria-label={`Note for ${entry.title}`}
+                          data-testid={`workspace-entry-note-input-${idx}`}
+                          placeholder="Example: Acoustic intro only"
+                          className="w-full sm:flex-1 min-h-11 px-3 rounded-lg border border-app-border bg-app-base text-sm text-app-heading focus:outline-none focus:border-app-action"
+                        />
+                        <div className="flex gap-2">
+                          <button type="submit" data-testid={`workspace-entry-note-save-${idx}`} className="min-h-11 px-4 rounded-lg bg-app-action text-app-on-action text-sm font-semibold cursor-pointer">Save</button>
+                          <button type="button" onClick={() => setEditingNoteEntryId(null)} className="min-h-11 px-3 rounded-lg bg-app-base text-app-muted text-sm cursor-pointer">Cancel</button>
+                        </div>
+                      </form>
+                    ) : targetSetlist.songs[idx].note ? (
+                      <div data-testid={`workspace-entry-note-${idx}`} className="mt-1.5 pl-7 sm:pl-8 text-sm text-app-accent whitespace-pre-wrap break-words">
+                        {targetSetlist.songs[idx].note}
+                      </div>
+                    ) : null}
                   </div>
                 )
               })}
