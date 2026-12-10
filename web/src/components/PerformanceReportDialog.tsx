@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { BarChart3, Download, Image as ImageIcon, X } from 'lucide-react'
+import { BarChart3, Download, Image as ImageIcon, Minus, Plus, X } from 'lucide-react'
 import { readPerformances } from '../utils/performanceHistory'
 import { buildSongReport, type SongReportRow } from '../utils/performanceReport'
 import { performanceCsvFileName, performancesToCsv } from '../utils/performanceCsv'
@@ -25,6 +25,10 @@ export function PerformanceReportDialog({ onClose, returnFocusRef }: Props) {
   const month = part.startsWith('m') ? Number(part.slice(1)) : undefined
   const quarter = part.startsWith('q') ? Number(part.slice(1)) : undefined
   const [showRecap, setShowRecap] = useState(false)
+  // #742: details stay collapsed until the user taps +
+  const [openMonths, setOpenMonths] = useState<ReadonlySet<number>>(() => new Set())
+  const [showPerformed, setShowPerformed] = useState(false)
+  const toggleMonth = (m: number) => setOpenMonths(prev => { const next = new Set(prev); if (!next.delete(m)) next.add(m); return next })
   const report = useMemo(() => buildSongReport(records, year, month, quarter), [records, year, month, quarter])
   const { highlights } = report
 
@@ -145,30 +149,47 @@ export function PerformanceReportDialog({ onClose, returnFocusRef }: Props) {
               {highlights.newSongs.length > 0 && stat('New songs', String(highlights.newSongs.length))}
             </div>
 
-            {highlights.newSongs.length > 0 && (
-              <p data-testid="song-report-new" className="text-xs text-app-muted">New this period: {highlights.newSongs.map(s => s.title).join(', ')}</p>
-            )}
-
             {report.months.length > 0 && (
               <section data-testid="song-report-months" className="space-y-2">
                 <h3 className="text-xs font-semibold">Month by month</h3>
-                {report.months.map(m => (
-                  <div key={m.month} className="rounded-xl border border-app-border p-2.5">
-                    <div className="flex items-center justify-between gap-2 text-xs font-semibold">
-                      <span>{MONTHS[m.month - 1]}</span>
-                      <span className="text-app-muted font-normal">{m.sessions} {m.sessions === 1 ? 'service' : 'services'} · {m.songsPerformed} songs</span>
+                {report.months.map(m => {
+                  const open = openMonths.has(m.month)
+                  const Icon = open ? Minus : Plus
+                  return (
+                    <div key={m.month} className="rounded-xl border border-app-border">
+                      <button
+                        type="button"
+                        data-testid={`song-report-month-toggle-${m.month}`}
+                        aria-expanded={open}
+                        onClick={() => toggleMonth(m.month)}
+                        className="w-full min-h-11 p-2.5 flex items-center justify-between gap-2 text-xs font-semibold text-left cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2"><Icon className="w-3.5 h-3.5" aria-hidden="true" />{MONTHS[m.month - 1]}</span>
+                        <span className="text-app-muted font-normal">{m.sessions} {m.sessions === 1 ? 'service' : 'services'} · {m.songsPerformed} songs</span>
+                      </button>
+                      {open && <p className="px-2.5 pb-2.5 text-xs text-app-text break-words">{m.songs.map(s => `${s.title}${s.count > 1 ? ` (${s.count}×)` : ''}`).join(', ')}</p>}
                     </div>
-                    <p className="mt-1 text-xs text-app-text break-words">{m.songs.map(s => `${s.title}${s.count > 1 ? ` (${s.count}×)` : ''}`).join(', ')}</p>
-                  </div>
-                ))}
+                  )
+                })}
               </section>
             )}
 
             <section>
-              <h3 className="text-xs font-semibold mb-1.5">{month === undefined && year !== undefined ? `Most performed in ${periodLabel}` : 'Songs performed'}</h3>
-              <ul className="space-y-1.5" data-testid="song-report-performed">
-                {report.rows.map(songLine)}
-              </ul>
+              <button
+                type="button"
+                data-testid="song-report-performed-toggle"
+                aria-expanded={showPerformed}
+                onClick={() => setShowPerformed(v => !v)}
+                className="w-full min-h-11 flex items-center gap-2 text-xs font-semibold text-left cursor-pointer"
+              >
+                {showPerformed ? <Minus className="w-3.5 h-3.5" aria-hidden="true" /> : <Plus className="w-3.5 h-3.5" aria-hidden="true" />}
+                {month === undefined && year !== undefined ? `Most performed in ${periodLabel}` : 'Songs performed'}
+              </button>
+              {showPerformed && (
+                <ul className="space-y-1.5" data-testid="song-report-performed">
+                  {report.rows.map(songLine)}
+                </ul>
+              )}
             </section>
           </>
         )}
