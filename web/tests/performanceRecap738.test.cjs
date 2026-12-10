@@ -70,16 +70,16 @@ test('no performed songs gives no slides', () => {
   assert.deepEqual(recap.buildRecapSlides(buildSongReport(records, 2027, 12), { year: 2027, month: 12 }), [])
 })
 
-test('year recap: cover, song of the year, top songs, new songs, closing line', () => {
+test('year recap: cover, song of the year, top songs, closing line', () => {
   const slides = recap.buildRecapSlides(buildSongReport(records, 2027), { year: 2027 })
-  assert.deepEqual(slides.map(s => s.id), ['cover', 'song', 'top', 'new'])
+  assert.deepEqual(slides.map(s => s.id), ['cover', 'song', 'top'])
   const cover = textsOf(slides[0])
   assert.ok(cover.includes('2027') && cover.includes('4') && cover.includes('worship services'))
   assert.ok(textsOf(slides[1]).includes('Amazing Grace'))
   assert.ok(textsOf(slides[1]).includes('Performed 4 times'))
   const top = textsOf(slides[2])
   assert.ok(top.includes('Traditional') && top.includes('4×'))
-  assert.ok(textsOf(slides[3]).includes('See you in 2028!'))
+  assert.ok(textsOf(slides[2]).includes('See you in 2028!'))
   const size = (slide, value) => slide.elements.find(e => e.type === 'text' && e.text === value).size
   assert.ok(size(slides[0], 'GTAR RECAP') > size(slides[0], '2027'))
   assert.ok(size(slides[1], 'GTAR RECAP') > size(slides[1], '2027'))
@@ -101,7 +101,7 @@ test('top 7 only, skipped songs never appear, long titles are wrapped or shorten
   const many = [rec('m', '2027-06-06', Array.from({ length: 9 }, (_, i) => entry(i, `Song ${i + 1}`, 'A', 'C')))]
   const top = recap.buildRecapSlides(buildSongReport(many, 2027), { year: 2027 }).find(s => s.id === 'top')
   assert.equal(textsOf(top).filter(t => /^Song \d$/.test(t)).length, 7)
-  assert.equal(textsOf(recap.buildRecapSlides(buildSongReport(records, 2027), { year: 2027 }).find(s => s.id === 'new')).some(t => /Still/.test(t)), true)
+  assert.equal(recap.buildRecapSlides(buildSongReport(records, 2027), { year: 2027 }).some(s => textsOf(s).some(t => /Still/.test(t))), false)
   assert.deepEqual(recap.wrapTitle('Goodness of God', 18), ['Goodness of God'])
   const lines = recap.wrapTitle('How Great Is Our God Forever And Ever Amen Amen', 18)
   assert.equal(lines.length, 2)

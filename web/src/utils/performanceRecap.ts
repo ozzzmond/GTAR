@@ -34,7 +34,7 @@ export interface RecapText {
 }
 export type RecapElement = RecapRect | RecapText
 
-export interface RecapSlide { id: 'cover' | 'song' | 'top' | 'new'; elements: RecapElement[] }
+export interface RecapSlide { id: 'cover' | 'song' | 'top'; elements: RecapElement[] }
 
 export const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 
@@ -85,7 +85,6 @@ const frame = (C: RecapPalette, label: string, heading: string): RecapElement[] 
 
 const footer = (C: RecapPalette, line: string): RecapElement[] => [text(W / 2, H - 70, line, 30, C.muted, { align: 'center' })]
 
-const songLine = (row: SongReportRow) => row.artist ? `${row.title} · ${row.artist}` : row.title
 
 /** Slides for the chosen period. Slides with nothing to show are left out; no performed songs gives no slides. */
 export function buildRecapSlides(report: SongReport, period: RecapPeriod, C: RecapPalette = RECAP_COLORS): RecapSlide[] {
@@ -134,14 +133,6 @@ export function buildRecapSlides(report: SongReport, period: RecapPeriod, C: Rec
     topSlide.push(text(W - PAD, y + 50, `${row.count}×`, 48, C.text, { weight: 'bold', align: 'right', maxWidth: 120 }))
   })
   slides.push({ id: 'top', elements: topSlide })
-
-  if (highlights.newSongs.length > 0) {
-    const fresh: RecapElement[] = [...frame(C, label, 'New songs')]
-    const shown = highlights.newSongs.slice(0, 7)
-    shown.forEach((row, i) => fresh.push(text(PAD, 360 + i * 105, songLine(row), 46, i % 2 ? C.text : C.accent, { weight: 'bold' })))
-    if (highlights.newSongs.length > shown.length) fresh.push(text(PAD, 360 + shown.length * 105, `and ${highlights.newSongs.length - shown.length} more`, 38, C.muted))
-    slides.push({ id: 'new', elements: fresh })
-  }
 
   slides[slides.length - 1].elements.push(...footer(C, closing))
   return slides
