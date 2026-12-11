@@ -1,0 +1,92 @@
+# Manual, tag-only helper. Creates one release tag on an exact SHA; never deploys.
+name: GTAR Release Tag
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'DEV checkpoint (v1.1.N-dev.M, M>=1) or PROD stable (v1.2.N)'
+        required: true
+        type: string
+      expected_sha:
+        description: Full lowercase 40-character commit SHA
+        required: true
+        type: string
+      dry_run:
+        description: Run all checks only; create nothing
+        type: boolean
+        default: true
+permissions:
+  contents: write
+  actions: write
+concurrency:
+  group: gtar-release-tag
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      TAG: ${{ inputs.tag }}
+      SHA: ${{ inputs.expected_sha }}
+      DRY_RUN: ${{ inputs.dry_run }}
+      REPO: ${{ github.repository }}
+      PUBLIC_URL: https://gtar-web.pages.dev
+    steps:
+      - name: Require dispatch from main
+        run: |
+          [ "$GITHUB_REF" = "refs/heads/main" ] || { echo "Dispatch from main only"; exit 1; }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: true
+      - name: Validate identity, refs and tag absence
+        id: check
+        run: |
+          set -euo pipefail
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Use full lowercase SHA"; exit 1; }
+          if [[ "$TAG" =~ ^v1\.1\.(0|[1-9][0-9]*)-dev\.([1-9][0-9]*)$ ]]; then
+            kind=dev; branch=dev; version="${TAG#v}"
+          elif [[ "$TAG" =~ ^v1\.2\.(0|[1-9][0-9]*)$ ]]; then
+            kind=stable; branch=main; version="${TAG#v}"
+          else
+            echo "Tag must be v1.1.N-dev.M (M>=1) or v1.2.N"; exit 1
+          fi
+          tip=$(git ls-remote --exit-code "https://github.com/$REPO.git" "refs/heads/$branch" | cut -f1)
+          [ "$tip" = "$SHA" ] || { echo "$branch tip is $tip, expected $SHA"; exit 1; }
+          if [ -n "$(git ls-remote "https://github.com/$REPO.git" "refs/tags/$TAG")" ]; then
+            echo "$TAG already exists; never overwrite"; exit 1
+          fi
+          if [ "$kind" = dev ]; then
+            pkg=$(git show "$SHA:web/package.json" | node -p 'JSON.parse(require("fs").readFileSync(0,"utf8")).version')
+            [ "$pkg" = "$version" ] || { echo "package.json is $pkg, expected $version"; exit 1; }
+          else
+            curl -fsS --max-time 20 "$PUBLIC_URL/release.json" -o release.json
+            node -e '
+              const r = JSON.parse(require("fs").readFileSync("release.json", "utf8"));
+              const want = process.env.TAG.slice(1), m = /^v1\.1\.(\d+)-dev\.(\d+)$/.exec(r.sourceTag || "");
+              if (r.sha !== process.env.SHA || r.version !== want) throw new Error(`Live PROD is ${r.version} @ ${r.sha}`);
+              if (!m || `1.2.${+m[1] + +m[2]}` !== want) throw new Error(`sourceTag ${r.sourceTag} does not map to ${want}`);
+            '
+          fi
+          echo "kind=$kind" >> "$GITHUB_OUTPUT"
+          echo "OK: $TAG -> $SHA ($kind)"
+      - name: Create and push annotated tag
+        if: ${{ !inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" "$SHA" -m "$TAG"
+          git -c push.followTags=false push origin "refs/tags/$TAG"
+          peeled=$(git ls-remote --exit-code origin "refs/tags/$TAG^{}" | cut -f1)
+          [ "$peeled" = "$SHA" ] || { echo "Remote tag does not peel to $SHA"; exit 1; }
+          echo "TAGGED: $TAG @ $SHA"
+      - name: Start DEV preview build (GITHUB_TOKEN tag pushes do not trigger it)
+        if: ${{ !inputs.dry_run && steps.check.outputs.kind == 'dev' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run web-preview.yml --repo "$REPO" --ref main -f "tag=$TAG"
