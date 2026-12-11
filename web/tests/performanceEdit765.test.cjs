@@ -135,3 +135,12 @@ test('dialog: Confirm opens a review step; only the review button saves; delete 
   assert.match(text, /data-testid="performance-edit-save"/)
   assert.doesNotMatch(text, /data-testid="performance-confirm"[^>]*onClick=\{confirm\}/)
 })
+
+test('dialog: History shows the 5 latest and a plus button expands the rest', () => {
+  const text = fs.readFileSync(path.join(__dirname, '..', 'src', 'components', 'PerformanceDialog.tsx'), 'utf8')
+  assert.match(text, /HISTORY_COLLAPSED_COUNT = 5/)
+  assert.match(text, /history\.slice\(0, HISTORY_COLLAPSED_COUNT\)/)
+  assert.match(text, /shownHistory\.map\(record/)
+  assert.match(text, /data-testid="performance-history-toggle"[\s\S]*?setShowAll\(v => !v\)/)
+  assert.match(text, /history\.length > HISTORY_COLLAPSED_COUNT/)
+})

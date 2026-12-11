@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { X, ClipboardCheck } from 'lucide-react'
+import { X, ClipboardCheck, Plus, Minus } from 'lucide-react'
 import type { ActiveSongState, WebSetlist } from '../types/gtar'
 import {
   addPerformance, buildPerformanceDraft, buildPerformanceRecord, computePerformanceStats, editPerformanceDate, findSameDayPerformance,
   isValidPerformanceDate, localDateString, purgePerformance, readPerformances, voidPerformance, type PerformanceRecord,
 } from '../utils/performanceHistory'
 import { generateUUID } from '../utils/uuid'
+
+/** Owner decision (#765): History shows the 5 latest entries; a plus button shows the rest. */
+export const HISTORY_COLLAPSED_COUNT = 5
 
 interface Props {
   setlist: WebSetlist
@@ -30,6 +33,7 @@ export function PerformanceDialog({ setlist, songs, onClose }: Props) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [editDate, setEditDate] = useState('')
   const [reviewing, setReviewing] = useState(false)
+  const [showAll, setShowAll] = useState(false)
 
   useEffect(() => {
     const element = dialog.current!
@@ -83,6 +87,7 @@ export function PerformanceDialog({ setlist, songs, onClose }: Props) {
   }
 
   const history = [...records].reverse()
+  const shownHistory = showAll ? history : history.slice(0, HISTORY_COLLAPSED_COUNT)
 
   return (
     <dialog
@@ -200,7 +205,7 @@ export function PerformanceDialog({ setlist, songs, onClose }: Props) {
               <p className="text-xs text-app-muted">Nothing recorded yet.</p>
             ) : (
               <ul className="space-y-1.5" data-testid="performance-history">
-                {history.map(record => {
+                {shownHistory.map(record => {
                   const played = record.entries.filter(e => e.status === 'played').length
                   return (
                     <li key={record.id} className={`p-2.5 rounded-xl border border-app-border bg-app-base/50 ${record.voidedAt ? 'opacity-60' : ''}`}>
@@ -248,6 +253,18 @@ export function PerformanceDialog({ setlist, songs, onClose }: Props) {
                   )
                 })}
               </ul>
+            )}
+            {history.length > HISTORY_COLLAPSED_COUNT && (
+              <button
+                type="button"
+                data-testid="performance-history-toggle"
+                aria-expanded={showAll}
+                onClick={() => setShowAll(v => !v)}
+                className="w-full min-h-9 rounded-lg border border-app-border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {showAll ? <Minus className="w-3.5 h-3.5" aria-hidden="true" /> : <Plus className="w-3.5 h-3.5" aria-hidden="true" />}
+                {showAll ? 'Show latest 5 only' : `Show older (${history.length - HISTORY_COLLAPSED_COUNT})`}
+              </button>
             )}
             <p className="text-[11px] text-app-muted">Voided records stay in your backup but are not counted. Delete removes a voided record for good.</p>
           </>
