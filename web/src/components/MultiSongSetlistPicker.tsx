@@ -79,7 +79,14 @@ export const MultiSongSetlistPicker: React.FC<MultiSongSetlistPickerProps> = ({
   }
   const toggle = (id: string) => {
     if (inSetlist.has(id)) return
+    const adding = !selectedSongIds.includes(id)
     setSelectedSongIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]))
+    if (adding) {
+      // A pick finishes the search: drop the typed text so the full list returns; chips stay.
+      setInputValue('')
+      setActiveHighlightIndex(-1)
+      inputRef.current?.focus()
+    }
   }
   const selectAllMatching = () => setSelectedSongIds(prev => {
     const next = [...prev]
