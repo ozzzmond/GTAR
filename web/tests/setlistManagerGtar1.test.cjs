@@ -175,6 +175,21 @@ test('PICKER_SELECTION: checkbox rows, count, selection order kept across filter
   assert.deepEqual(calls, [['song-3', 'song-4', 'song-2']], 'one add, in selection order')
 })
 
+test('PICKER_CLEAR_AFTER_PICK: picking a song clears the typed text, keeps the chip and selection', async () => {
+  await mount(MultiSongSetlistPicker, pickerProps())
+  const input = $('#multi-song-search-input')
+  const total = options().length
+  await type(input, 'Leonard')
+  assert.ok(options().length < total)
+  await click(options().find(el => el.textContent.includes('Leonard Cohen')))
+  assert.equal($('#multi-song-search-input').value, '', 'typed text cleared after pick')
+  assert.equal(options().length, total, 'full list returns')
+  assert.match(document.body.textContent, /1 song selected/)
+  await type($('#multi-song-search-input'), 'Leonard')
+  await click(options().find(el => el.textContent.includes('Leonard Cohen')))
+  assert.equal($('#multi-song-search-input').value, 'Leonard', 'un-picking keeps typed text')
+})
+
 test('PICKER_DUPLICATES: songs already in the setlist are marked and cannot be added again', async () => {
   const calls = []
   await mount(MultiSongSetlistPicker, pickerProps({ onAddSongs: async songs => { calls.push(songs.map(s => s.id)); return true } }))
