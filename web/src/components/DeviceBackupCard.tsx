@@ -359,7 +359,7 @@ export const DeviceBackupCard: React.FC<DeviceBackupCardProps> = ({
       }
 
       // #734: performance history is only ever added to (union by id), by merge and replace alike.
-      if (parsed.performances?.length) writePerformances(parsed.performances)
+      if (parsed.performances?.length || parsed.performancePurges?.length) writePerformances(parsed.performances ?? [], undefined, parsed.performancePurges)
       // #251: success is claimed only after the saved library is read back and matches the backup.
       // #453 D6: a merge keeps setlists this device changed; the read-back check expects exactly that, and they are named below.
       let keptSetlists: string[] = []

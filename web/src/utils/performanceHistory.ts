@@ -33,7 +33,22 @@ export interface PerformanceRecord {
   setlistId: string
   setlistName: string
   voidedAt?: string
+  /** #765 Set when the date was corrected. The earlier dates stay in revisions so the real event is never lost. */
+  editedAt?: string
+  revisions?: PerformanceRevision[]
   entries: PerformanceEntry[]
+}
+
+/** The performedOn value that was replaced, and when it was replaced. */
+export interface PerformanceRevision {
+  performedOn: string
+  editedAt: string
+}
+
+/** #765 Marker left behind by a permanent delete: only the id, so the record cannot return from a backup, merge or cloud restore. */
+export interface PerformancePurge {
+  id: string
+  purgedAt: string
 }
 
 const DATE_RE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/
@@ -58,12 +73,42 @@ function validEntry(value: unknown): value is PerformanceEntry {
     Number.isSafeInteger(e.position) && (e.status === 'played' || e.status === 'skipped')
 }
 
+function validRevision(value: unknown): value is PerformanceRevision {
+  if (!value || typeof value !== 'object') return false
+  const r = value as Record<string, unknown>
+  return isValidPerformanceDate(r.performedOn) && typeof r.editedAt === 'string'
+}
+
+export function isValidPerformancePurge(value: unknown): value is PerformancePurge {
+  if (!value || typeof value !== 'object') return false
+  const p = value as Record<string, unknown>
+  return typeof p.id === 'string' && p.id.length > 0 && typeof p.purgedAt === 'string'
+}
+
+/** Keeps only well-formed deletion markers (one per id) and reports how many were rejected. */
+export function sanitizePurges(input: unknown): { purges: PerformancePurge[]; rejected: number } {
+  if (!Array.isArray(input)) return { purges: [], rejected: input === undefined ? 0 : 1 }
+  const valid = input.filter(isValidPerformancePurge)
+  return { purges: mergePurges([], valid), rejected: input.length - valid.length }
+}
+
+export function mergePurges(existing: PerformancePurge[], incoming: PerformancePurge[]): PerformancePurge[] {
+  const byId = new Map<string, PerformancePurge>()
+  for (const purge of [...existing, ...incoming]) {
+    const prior = byId.get(purge.id)
+    if (!prior || purge.purgedAt < prior.purgedAt) byId.set(purge.id, { id: purge.id, purgedAt: purge.purgedAt })
+  }
+  return [...byId.values()].sort((a, b) => a.id.localeCompare(b.id))
+}
+
 export function isValidPerformanceRecord(value: unknown): value is PerformanceRecord {
   if (!value || typeof value !== 'object') return false
   const r = value as Record<string, unknown>
   return typeof r.id === 'string' && r.id.length > 0 && r.schema === PERFORMANCE_SCHEMA && isValidPerformanceDate(r.performedOn) &&
     typeof r.recordedAt === 'string' && typeof r.setlistId === 'string' && typeof r.setlistName === 'string' &&
-    (r.voidedAt === undefined || typeof r.voidedAt === 'string') && Array.isArray(r.entries) && r.entries.every(validEntry)
+    (r.voidedAt === undefined || typeof r.voidedAt === 'string') &&
+    (r.editedAt === undefined || typeof r.editedAt === 'string') && (r.revisions === undefined || (Array.isArray(r.revisions) && r.revisions.every(validRevision))) &&
+    Array.isArray(r.entries) && r.entries.every(validEntry)
 }
 
 /** Keeps only well-formed records and reports how many were rejected. */
@@ -73,14 +118,28 @@ export function sanitizePerformances(input: unknown): { records: PerformanceReco
   return { records, rejected: input.length - records.length }
 }
 
-/** Union by id. A void on either side wins (earliest void time kept), so a void is never undone by a merge. */
-export function mergePerformances(existing: PerformanceRecord[], incoming: PerformanceRecord[]): PerformanceRecord[] {
+function mergeRevisions(a: PerformanceRevision[] = [], b: PerformanceRevision[] = []): PerformanceRevision[] {
+  const byKey = new Map<string, PerformanceRevision>()
+  for (const r of [...a, ...b]) byKey.set(`${r.editedAt}|${r.performedOn}`, r)
+  return [...byKey.values()].sort((x, y) => x.editedAt.localeCompare(y.editedAt) || x.performedOn.localeCompare(y.performedOn))
+}
+
+/**
+ * Union by id. A void on either side wins (earliest void time kept), so a void is never undone by a merge.
+ * For an edited date the later edit wins and the revision lists are joined, so no earlier date is lost.
+ * Records named in `purged` are dropped (#765).
+ */
+export function mergePerformances(existing: PerformanceRecord[], incoming: PerformanceRecord[], purged: PerformancePurge[] = []): PerformanceRecord[] {
+  const gone = new Set(purged.map(p => p.id))
   const byId = new Map<string, PerformanceRecord>()
   for (const record of [...existing, ...incoming]) {
+    if (gone.has(record.id)) continue
     const prior = byId.get(record.id)
     if (!prior) { byId.set(record.id, record); continue }
     const voidedAt = [prior.voidedAt, record.voidedAt].filter((v): v is string => Boolean(v)).sort()[0]
-    byId.set(record.id, voidedAt ? { ...prior, voidedAt } : prior)
+    const winner = (record.editedAt ?? '') > (prior.editedAt ?? '') ? record : prior
+    const revisions = mergeRevisions(prior.revisions, record.revisions)
+    byId.set(record.id, { ...winner, ...(voidedAt ? { voidedAt } : {}), ...(revisions.length ? { revisions } : {}) })
   }
   return [...byId.values()].sort((a, b) => a.performedOn.localeCompare(b.performedOn) || a.recordedAt.localeCompare(b.recordedAt) || a.id.localeCompare(b.id))
 }
@@ -90,24 +149,37 @@ function getStorage(custom?: Storage | null): Storage | null {
   return typeof localStorage !== 'undefined' ? localStorage : null
 }
 
-export function readPerformances(storage?: Storage | null): PerformanceRecord[] {
-  const store = getStorage(storage)
-  if (!store) return []
+function readStored(store: Storage): { records: PerformanceRecord[]; purged: PerformancePurge[] } {
   try {
     const raw = store.getItem(PERFORMANCE_HISTORY_KEY)
-    if (!raw) return []
-    const parsed = JSON.parse(raw) as { records?: unknown }
-    return sanitizePerformances(parsed?.records).records
-  } catch { return [] }
+    if (!raw) return { records: [], purged: [] }
+    const parsed = JSON.parse(raw) as { records?: unknown; purged?: unknown }
+    const purged = sanitizePurges(parsed?.purged).purges
+    const gone = new Set(purged.map(p => p.id))
+    return { records: sanitizePerformances(parsed?.records).records.filter(r => !gone.has(r.id)), purged }
+  } catch { return { records: [], purged: [] } }
+}
+
+export function readPerformances(storage?: Storage | null): PerformanceRecord[] {
+  const store = getStorage(storage)
+  return store ? readStored(store).records : []
+}
+
+/** #765 Deletion markers, included in backups so a permanent delete also holds after a restore. */
+export function readPerformancePurges(storage?: Storage | null): PerformancePurge[] {
+  const store = getStorage(storage)
+  return store ? readStored(store).purged : []
 }
 
 /** Read-merge-write so another tab's records are kept. Returns false when the write failed. */
-export function writePerformances(records: PerformanceRecord[], storage?: Storage | null): boolean {
+export function writePerformances(records: PerformanceRecord[], storage?: Storage | null, purges: PerformancePurge[] = []): boolean {
   const store = getStorage(storage)
   if (!store) return false
   try {
-    const merged = mergePerformances(readPerformances(store), records)
-    store.setItem(PERFORMANCE_HISTORY_KEY, JSON.stringify({ version: PERFORMANCE_SCHEMA, records: merged }))
+    const stored = readStored(store)
+    const purged = mergePurges(stored.purged, purges)
+    const merged = mergePerformances(stored.records, records, purged)
+    store.setItem(PERFORMANCE_HISTORY_KEY, JSON.stringify({ version: PERFORMANCE_SCHEMA, records: merged, purged }))
     return true
   } catch { return false }
 }
@@ -122,6 +194,23 @@ export function voidPerformance(id: string, storage?: Storage | null, now: Date 
   if (!record) return false
   if (record.voidedAt) return true
   return writePerformances([{ ...record, voidedAt: now.toISOString() }], storage)
+}
+
+/** #765 Permanent delete. Only a voided record can be deleted; the record data is removed and only its id is kept. */
+export function purgePerformance(id: string, storage?: Storage | null, now: Date = new Date()): boolean {
+  const record = readPerformances(storage).find(r => r.id === id)
+  if (!record || !record.voidedAt) return false
+  return writePerformances([], storage, [{ id, purgedAt: now.toISOString() }])
+}
+
+/** #765 Correct the date of an active record. The replaced date is kept in revisions. */
+export function editPerformanceDate(id: string, performedOn: string, storage?: Storage | null, now: Date = new Date()): boolean {
+  if (!isValidPerformanceDate(performedOn)) return false
+  const record = readPerformances(storage).find(r => r.id === id)
+  if (!record || record.voidedAt) return false
+  if (record.performedOn === performedOn) return true
+  const editedAt = now.toISOString()
+  return writePerformances([{ ...record, performedOn, editedAt, revisions: [...(record.revisions ?? []), { performedOn: record.performedOn, editedAt }] }], storage)
 }
 
 export function activePerformances(records: PerformanceRecord[]): PerformanceRecord[] {

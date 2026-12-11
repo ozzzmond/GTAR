@@ -145,7 +145,7 @@ export const ImportDialogModal: React.FC<ImportDialogModalProps> = ({
           }
           if (parsed.isValid) {
             // #734: performance history is only ever added to (union by id).
-            if (parsed.performances?.length) writePerformances(parsed.performances)
+            if (parsed.performances?.length || parsed.performancePurges?.length) writePerformances(parsed.performances ?? [], undefined, parsed.performancePurges)
             // A. Single Setlist package (.json)
             if (parsed.isSingleSetlist && parsed.setlists.length > 0) {
               const result = onImportSingleSetlist ? onImportSingleSetlist(parsed.setlists[0], parsed.songs as ActiveSongState[])
