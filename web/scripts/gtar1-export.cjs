@@ -107,8 +107,9 @@ const ICONS = [
     [`web/public/apple-touch-icon${v}.png`, 'gtar1-icon-180.png'], [`web/public/favicon${v}.png`, 'gtar1-icon-64.png'],
     [`web/public/favicon${v}.ico`, 'gtar1-favicon.ico'],
   ]),
-  ...['web/public/prod-logo.png', 'web/public/dev-logo.png', 'web/src/assets/prod-logo.png', 'web/src/assets/dev-logo.png',
-    'web/src/assets/bebeboy-transparent.png', 'web/src/assets/bebegirl1-transparent.png'].map(f => [f, 'gtar1-icon-512.png']),
+  ...['web/public/prod-logo.png', 'web/public/dev-logo.png', 'web/src/assets/prod-logo.png', 'web/src/assets/dev-logo.png'].map(f => [f, 'gtar1-icon-512.png']),
+  // Header and About mascots render at about 40-48 px, so ship the 192 px icon (#756).
+  ...['web/src/assets/bebeboy-transparent.png', 'web/src/assets/bebegirl1-transparent.png'].map(f => [f, 'gtar1-icon-192.png']),
 ]
 
 // Demo sample content (#417). Seeds only the demo build; GTAR core ships no sample songs (#228).
