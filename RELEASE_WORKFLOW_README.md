@@ -40,9 +40,12 @@ Git build → production verification → terminal report. Dry run defaults to t
 performs gates only, and claims no tests/build. Phase A requires owner-initiated
 manual `workflow_dispatch` with authenticated GitHub permissions, and no longer
 pauses for a separate `gtar-production` environment approval gate after
-validation. Phase A does not create or require a PROD tag; after real-world QA
-(stability approval), the owner manually creates the matching stable PROD tag on
-that exact tested SHA with no file edit, version bump, or additional commit.
+validation. Phase A does not create or require a PROD tag; after real-world QA,
+the owner's explicit GO and a linked Phase B issue recording the exact tested PROD
+identity are the stability approval. The owner then triggers the matching stable PROD
+tag on that exact tested SHA with no file edit, version bump, or additional commit.
+The tag is created either by the owner-run script or by the manually dispatched
+`release-tag.yml` helper (tag only, no deploy).
 Phase B (`gtar1-export.cjs`) remains restricted to explicitly approved stable
 PROD tags and additionally requires separate explicit owner release authorization
 bound to both the stable PROD tag and exact SHA. There is no automatic
@@ -81,9 +84,9 @@ fingerprints all Cloudflare project, D1 readiness, and scoped Git ref gates
 fast-forward.
 
 Phase B (`web/scripts/gtar1-export.cjs`) is a separate owner-run step for
-`ozzzmond/GTAR1` Production and Demo. Stability approval (creating the stable
-PROD tag `v1.2.N` on the exact tested `main` SHA after Phase A QA) is necessary
-but not sufficient for Phase B: actual snapshot export (`--out`) requires
+`ozzzmond/GTAR1` Production and Demo. Stability approval (owner GO after Phase A QA,
+recorded on the Phase B issue, followed by the stable PROD tag `v1.2.N` on the exact
+tested `main` SHA) is necessary but not sufficient for Phase B: actual snapshot export (`--out`) requires
 `--expected-sha <40-char-sha>` matching `HEAD` and `refs/tags/v1.2.N^{commit}`,
 plus explicit owner release authorization (`--release-auth ozzzmond:phase-b-release:v1.2.N:<sha>`,
 `--release-auth-file`, or `GTAR_PHASE_B_RELEASE_AUTH`) bound to both the stable
