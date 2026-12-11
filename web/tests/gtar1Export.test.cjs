@@ -122,6 +122,9 @@ test('GTAR1 icon assets exist, are transparent PNG/ICO and every icon target is 
     assert.equal(buf.readUInt32BE(16), n); assert.equal(buf.readUInt32BE(20), n); assert.equal(buf[25], 6, 'RGBA')
   }
   assert.ok(E.ICONS.some(([t]) => t === 'web/public/pwa-prod-512x512.png') && E.ICONS.some(([t]) => t === 'web/src/assets/bebegirl1-transparent.png'))
+  for (const m of ['web/src/assets/bebeboy-transparent.png', 'web/src/assets/bebegirl1-transparent.png']) {
+    assert.deepEqual(E.ICONS.filter(([t]) => t === m).map(([, a]) => a), ['gtar1-icon-192.png'], `${m} ships the 192 px icon (#756)`)
+  }
 })
 
 test('demo seed has valid, original-or-public-domain songs and two setlists that resolve', () => {
