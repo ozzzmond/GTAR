@@ -88,6 +88,17 @@ test('PICKER_PARSER: parseSearchPhrases / segmentSpaceSeparatedTitles match GTAR
   assert.deepEqual(segmentSpaceSeparatedTitles('Goodness of God Great Are You Lord', OWNER_WORSHIP_SONGS), ['Goodness of God', 'Great Are You Lord'])
 })
 
+test('PICKER_NOISE: pasted chord/lyric text does not match unrelated songs via dashes or chord letters', () => {
+  const ngalan = song('song-8', 'Sa Ngalan Ng Pag-Ibig', 'December Avenue', 'D')
+  const catalog = [...OWNER_WORSHIP_SONGS, ngalan, song('song-9', 'Mighty to Save', 'Hillsong', 'D')]
+  assert.ok(!songMatchesPhrase(ngalan, '-'), 'punctuation-only phrase matches nothing')
+  assert.ok(!songMatchesPhrase(ngalan, '- C'), 'dash plus chord letter matches nothing')
+  assert.ok(!songMatchesPhrase(ngalan, '- D'), 'dash plus chord letter matches nothing')
+  const phrases = parseSearchPhrases('Goodness of God - C Mighty to Save - D After msg: Dakilang kat', catalog)
+  const matched = catalog.filter(s => phrases.some(p => songMatchesPhrase(s, p))).map(s => s.title)
+  assert.deepEqual(matched.sort(), ['Goodness of God', 'Mighty to Save'])
+})
+
 test('PICKER_MATCH: songMatchesPhrase covers title, artist, key, tag and key:/artist:/title: filters', () => {
   const s5 = OWNER_WORSHIP_SONGS.find(s => s.id === 'song-5')
   assert.ok(songMatchesPhrase(s5, 'Christ Be Magnified'))
