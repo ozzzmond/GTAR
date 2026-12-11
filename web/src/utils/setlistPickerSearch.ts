@@ -15,7 +15,8 @@ function escapeRegex(str: string): string {
 /** Checks if a song matches a search phrase across title, artist, key or tags (GTAR1 rules). */
 export function songMatchesPhrase(song: SearchableSong, phrase: string): boolean {
   const p = phrase.trim().toLowerCase()
-  if (!p) return false
+  // Punctuation-only input (e.g. a lone "-" from pasted chord sheets) carries no search intent.
+  if (!p || !/[\p{L}\p{N}]/u.test(p)) return false
 
   const titleLower = (song.title || '').toLowerCase()
   const artistLower = (song.artist || '').toLowerCase()
@@ -33,7 +34,8 @@ export function songMatchesPhrase(song: SearchableSong, phrase: string): boolean
   if (titleLower.includes(p) || artistLower.includes(p) || keyLower === p || tags.some(t => t.includes(p))) return true
 
   // Multi-word phrase across metadata (e.g. "Hallelujah Jeff" -> title Hallelujah, artist Jeff)
-  const words = p.split(/\s+/).filter(Boolean)
+  // Ignore punctuation-only tokens ("-"); a lone letter ("C") is a chord, not a title fragment.
+  const words = p.split(/\s+/).filter(w => /[\p{L}\p{N}]/u.test(w))
   return words.length > 1 && words.every(w =>
     titleLower.includes(w) || artistLower.includes(w) || keyLower === w || tags.some(t => t.includes(w)))
 }
