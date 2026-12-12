@@ -300,6 +300,7 @@ New or renamed tests await a human choice of primary category.
 - [onlineSourcesOptIn453.test.cjs](onlineSourcesOptIn453.test.cjs)
 - [onlineSourcesRow516.test.cjs](onlineSourcesRow516.test.cjs)
 - [onsongImport.test.cjs](onsongImport.test.cjs)
+- [performanceEdit765.test.cjs](performanceEdit765.test.cjs)
 - [performanceHistory734.test.cjs](performanceHistory734.test.cjs)
 - [performanceRecap738.test.cjs](performanceRecap738.test.cjs)
 - [presentationCheck.test.cjs](presentationCheck.test.cjs)

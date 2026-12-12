@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { X, ClipboardCheck } from 'lucide-react'
+import { X, ClipboardCheck, Plus, Minus } from 'lucide-react'
 import type { ActiveSongState, WebSetlist } from '../types/gtar'
 import {
-  addPerformance, buildPerformanceDraft, buildPerformanceRecord, computePerformanceStats, findSameDayPerformance,
-  isValidPerformanceDate, localDateString, readPerformances, voidPerformance, type PerformanceRecord,
+  addPerformance, buildPerformanceDraft, buildPerformanceRecord, computePerformanceStats, editPerformanceDate, findSameDayPerformance,
+  isValidPerformanceDate, localDateString, purgePerformance, readPerformances, voidPerformance, type PerformanceRecord,
 } from '../utils/performanceHistory'
 import { generateUUID } from '../utils/uuid'
+
+/** Owner decision (#765): History shows the 5 latest entries; a plus button shows the rest. */
+export const HISTORY_COLLAPSED_COUNT = 5
 
 interface Props {
   setlist: WebSetlist
@@ -26,6 +29,11 @@ export function PerformanceDialog({ setlist, songs, onClose }: Props) {
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState('')
   const [voidingId, setVoidingId] = useState<string | null>(null)
+  const [purgingId, setPurgingId] = useState<string | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editDate, setEditDate] = useState('')
+  const [reviewing, setReviewing] = useState(false)
+  const [showAll, setShowAll] = useState(false)
 
   useEffect(() => {
     const element = dialog.current!
@@ -46,6 +54,7 @@ export function PerformanceDialog({ setlist, songs, onClose }: Props) {
 
   const confirm = () => {
     if (saved || !dateOk || playedCount === 0) return
+    setReviewing(false)
     const record = buildPerformanceRecord({ setlist, draft, skippedEntryIds: skipped, performedOn, id: recordId })
     if (!addPerformance(record)) { setError('Could not save. Storage may be full or blocked. Nothing was recorded.'); return }
     setError('')
@@ -61,7 +70,24 @@ export function PerformanceDialog({ setlist, songs, onClose }: Props) {
     setRecords(readPerformances())
   }
 
+  const doPurge = (id: string) => {
+    if (!purgePerformance(id)) { setError('Could not delete this record.'); return }
+    setError('')
+    setPurgingId(null)
+    setRecords(readPerformances())
+  }
+
+  const startEdit = (record: PerformanceRecord) => { setEditingId(record.id); setEditDate(record.performedOn); setPurgingId(null); setVoidingId(null) }
+  const saveEdit = (id: string) => {
+    if (!isValidPerformanceDate(editDate)) return
+    if (!editPerformanceDate(id, editDate)) { setError('Could not update this record.'); return }
+    setError('')
+    setEditingId(null)
+    setRecords(readPerformances())
+  }
+
   const history = [...records].reverse()
+  const shownHistory = showAll ? history : history.slice(0, HISTORY_COLLAPSED_COUNT)
 
   return (
     <dialog
@@ -153,11 +179,22 @@ export function PerformanceDialog({ setlist, songs, onClose }: Props) {
               type="button"
               data-testid="performance-confirm"
               disabled={saved || !dateOk || playedCount === 0}
-              onClick={confirm}
+              onClick={() => setReviewing(true)}
               className="ui-button w-full min-h-11 rounded-xl bg-app-action text-app-on-action text-sm font-bold disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
             >
               {saved ? 'Recorded' : `Confirm: ${playedCount} ${playedCount === 1 ? 'song' : 'songs'} performed`}
             </button>
+            {reviewing && !saved && (
+              <div role="alertdialog" aria-label="Check before saving" data-testid="performance-review" className="p-3 rounded-xl border border-app-action/50 bg-app-base space-y-2">
+                <p className="text-sm font-semibold">Save this as performed?</p>
+                <p className="text-xs text-app-muted">{setlist.name} · {performedOn} · {playedCount} of {draft.length} songs</p>
+                <p className="text-xs text-app-muted">Check the date first. You can edit the date later in History.</p>
+                <div className="flex gap-2">
+                  <button type="button" data-testid="performance-review-save" onClick={confirm} className="flex-1 min-h-10 rounded-lg bg-app-action text-app-on-action text-xs font-bold cursor-pointer">Yes, save</button>
+                  <button type="button" data-testid="performance-review-back" onClick={() => setReviewing(false)} className="flex-1 min-h-10 rounded-lg border border-app-border text-xs cursor-pointer">Go back</button>
+                </div>
+              </div>
+            )}
           </>
         ) : (
           <>
@@ -168,7 +205,7 @@ export function PerformanceDialog({ setlist, songs, onClose }: Props) {
               <p className="text-xs text-app-muted">Nothing recorded yet.</p>
             ) : (
               <ul className="space-y-1.5" data-testid="performance-history">
-                {history.map(record => {
+                {shownHistory.map(record => {
                   const played = record.entries.filter(e => e.status === 'played').length
                   return (
                     <li key={record.id} className={`p-2.5 rounded-xl border border-app-border bg-app-base/50 ${record.voidedAt ? 'opacity-60' : ''}`}>
@@ -178,8 +215,24 @@ export function PerformanceDialog({ setlist, songs, onClose }: Props) {
                           <span className="block text-xs text-app-muted">
                             {record.performedOn} · {played} of {record.entries.length} songs{record.voidedAt ? ' · Voided' : ''}
                           </span>
+                          {record.revisions?.length ? (
+                            <span data-testid="performance-revisions" className="block text-[11px] text-app-muted">
+                              Date edited. Earlier: {record.revisions.map(r => r.performedOn).join(', ')}
+                            </span>
+                          ) : null}
                         </span>
-                        {!record.voidedAt && (voidingId === record.id ? (
+                        {record.voidedAt && (purgingId === record.id ? (
+                          <span className="flex gap-1.5 shrink-0">
+                            <button type="button" data-testid="performance-purge-confirm" onClick={() => doPurge(record.id)} className="px-2.5 min-h-9 rounded-lg bg-status-error text-white text-xs font-semibold cursor-pointer">Delete forever</button>
+                            <button type="button" onClick={() => setPurgingId(null)} className="px-2.5 min-h-9 rounded-lg border border-app-border text-xs cursor-pointer">Keep</button>
+                          </span>
+                        ) : (
+                          <button type="button" data-testid="performance-purge" onClick={() => setPurgingId(record.id)} className="px-2.5 min-h-9 rounded-lg border border-app-border text-xs cursor-pointer shrink-0">Delete</button>
+                        ))}
+                        {!record.voidedAt && editingId !== record.id && (
+                          <button type="button" data-testid="performance-edit" onClick={() => startEdit(record)} className="px-2.5 min-h-9 rounded-lg border border-app-border text-xs cursor-pointer shrink-0">Edit</button>
+                        )}
+                        {!record.voidedAt && editingId !== record.id && (voidingId === record.id ? (
                           <span className="flex gap-1.5 shrink-0">
                             <button type="button" data-testid="performance-void-confirm" onClick={() => doVoid(record.id)} className="px-2.5 min-h-9 rounded-lg bg-status-error text-white text-xs font-semibold cursor-pointer">Void it</button>
                             <button type="button" onClick={() => setVoidingId(null)} className="px-2.5 min-h-9 rounded-lg border border-app-border text-xs cursor-pointer">Keep</button>
@@ -188,12 +241,32 @@ export function PerformanceDialog({ setlist, songs, onClose }: Props) {
                           <button type="button" data-testid="performance-void" onClick={() => setVoidingId(record.id)} className="px-2.5 min-h-9 rounded-lg border border-app-border text-xs cursor-pointer shrink-0">Void</button>
                         ))}
                       </div>
+                      {editingId === record.id && (
+                        <div className="mt-2 flex items-center gap-2">
+                          <input type="date" data-testid="performance-edit-date" value={editDate} onChange={e => setEditDate(e.target.value)} className="min-h-9 rounded-lg border border-app-border bg-app-base px-2 text-xs" />
+                          <button type="button" data-testid="performance-edit-save" disabled={!isValidPerformanceDate(editDate)} onClick={() => saveEdit(record.id)} className="px-2.5 min-h-9 rounded-lg bg-app-action text-app-on-action text-xs font-semibold disabled:opacity-40 cursor-pointer">Save date</button>
+                          <button type="button" onClick={() => setEditingId(null)} className="px-2.5 min-h-9 rounded-lg border border-app-border text-xs cursor-pointer">Cancel</button>
+                        </div>
+                      )}
+                      {purgingId === record.id && <p className="mt-2 text-[11px] text-status-error">Deleting forever removes this record for good, also from backups made after this.</p>}
                     </li>
                   )
                 })}
               </ul>
             )}
-            <p className="text-[11px] text-app-muted">Voided records stay in your backup but are not counted.</p>
+            {history.length > HISTORY_COLLAPSED_COUNT && (
+              <button
+                type="button"
+                data-testid="performance-history-toggle"
+                aria-expanded={showAll}
+                onClick={() => setShowAll(v => !v)}
+                className="w-full min-h-9 rounded-lg border border-app-border text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                {showAll ? <Minus className="w-3.5 h-3.5" aria-hidden="true" /> : <Plus className="w-3.5 h-3.5" aria-hidden="true" />}
+                {showAll ? 'Show latest 5 only' : `Show older (${history.length - HISTORY_COLLAPSED_COUNT})`}
+              </button>
+            )}
+            <p className="text-[11px] text-app-muted">Voided records stay in your backup but are not counted. Delete removes a voided record for good.</p>
           </>
         )}
       </div>
