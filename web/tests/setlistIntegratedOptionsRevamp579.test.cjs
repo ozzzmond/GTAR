@@ -419,7 +419,8 @@ test('ROUND_2_FIX_3: Single setlist header uses responsive multi-row layout prio
 
   const header = $('[data-testid="workspace-setlist-header"]')
   assert.ok(header)
-  assert.match(header.className, /flex-col md:flex-row/, 'header uses flex-col for compact screens and md:flex-row for desktop')
+  assert.match(header.className, /flex-wrap/, 'header wraps actions below the title block when space is short')
+  assert.match(header.firstElementChild.className, /basis-\[20rem\]/, 'title block keeps a minimum readable width')
 
   // Priority 1: Title and Rename
   const title = $('[data-testid="workspace-setlist-name"]')
