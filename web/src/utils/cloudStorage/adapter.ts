@@ -19,6 +19,14 @@ export class CloudStorageError extends Error {
   constructor(code: string) { super(code); this.code = code }
 }
 
+/** #773 optional passkey unlock store: only ciphertext, addressed by the hash of the credential id. */
+export interface CloudPasskeyStore {
+  put(credentialHash: string, vaultId: string, wrapped: Uint8Array): Promise<void>
+  /** Null when no such passkey was stored. */
+  get(credentialHash: string): Promise<ArrayBuffer | null>
+  remove(credentialHash: string, vaultId: string): Promise<void>
+}
+
 export interface CloudStorageAdapter {
   /** Stable provider id, e.g. "gtar-gateway". */
   readonly id: string
@@ -30,4 +38,6 @@ export interface CloudStorageAdapter {
   list(vaultId: string): Promise<CloudBackupEntry[]>
   /** "latest" or a history id. Null when there is no such backup. */
   download(vaultId: string, backupId: string): Promise<ArrayBuffer | null>
+  /** #773 optional; a provider without it simply offers no passkey unlock. */
+  readonly passkeys?: CloudPasskeyStore
 }

@@ -73,6 +73,22 @@ export function forgetRecoveryCode(storage: Pick<Storage, 'removeItem'> | null =
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(CLOUD_BACKUP_CHANGED))
 }
 
+// #773 passkey: only the hash of the credential id (public) is kept, to show and remove the setup.
+// Never the recovery code or any secret. A fresh browser needs none of this to unlock.
+export const CLOUD_BACKUP_PASSKEY_KEY = 'gtar_cloud_backup_passkey'
+
+export function readPasskeyHash(storage: Reader | null = safeStorage()): string | null {
+  try { return storage?.getItem(CLOUD_BACKUP_PASSKEY_KEY) || null } catch { return null }
+}
+
+export function savePasskeyHash(hash: string, storage: Writer | null = safeStorage()): void {
+  try { storage?.setItem(CLOUD_BACKUP_PASSKEY_KEY, hash) } catch { /* optional hint only */ }
+}
+
+export function forgetPasskeyHash(storage: Pick<Storage, 'removeItem'> | null = safeStorage()): void {
+  try { storage?.removeItem(CLOUD_BACKUP_PASSKEY_KEY) } catch { /* nothing stored */ }
+}
+
 export function useCloudBackupEnabled(): boolean {
   return useSyncExternalStore(subscribe, () => isCloudBackupEnabled(), () => false)
 }
