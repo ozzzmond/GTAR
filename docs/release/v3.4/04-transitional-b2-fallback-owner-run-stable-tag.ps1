@@ -36,6 +36,7 @@ Set-Location -LiteralPath $env:GTAR_REPO_PATH -ErrorAction Stop
   $live = Invoke-RestMethod -Uri "$PublicUrl/release.json" -TimeoutSec 20 -MaximumRedirection 0
   if ($live.sha -cne $Sha -or $live.version -cne $Version -or $live.sourceTag -cne $DevTag) { throw 'Live PROD changed after review' }
   git tag -a $Tag $Sha -m $Tag; Run 'create tag'
+  node .github/deployment.cjs gate $Tag $Sha fallback-tag; Run 'validate active release issue and live refs'
   git -c push.followTags=false -c credential.helper= -c 'credential.helper=!gh auth git-credential' push $Remote "refs/tags/${Tag}:refs/tags/$Tag"; Run 'push tag only'
   $peeled = git ls-remote --exit-code $Remote "refs/tags/$Tag^{}"; Run 'read back tag'
   if (($peeled -split '\s+')[0] -cne $Sha) { throw 'Remote tag does not peel to the tested SHA' }

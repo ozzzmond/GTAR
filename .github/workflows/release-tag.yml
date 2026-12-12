@@ -18,6 +18,7 @@ on:
 permissions:
   contents: write
   actions: write
+  issues: read
 concurrency:
   group: gtar-release-tag
   cancel-in-progress: false
@@ -26,6 +27,7 @@ defaults:
     shell: bash
 jobs:
   tag:
+    if: github.repository == 'ozzzmond/GTAR' && github.actor == 'ozzzmond' && github.triggering_actor == 'ozzzmond'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
@@ -74,12 +76,25 @@ jobs:
           fi
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
           echo "OK: $TAG -> $SHA ($kind)"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - name: Recheck open release and exact candidate
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          CF_PAGES_READ_TOKEN: ${{ secrets.CF_PAGES_READ_TOKEN }}
+        run: node .github/deployment.cjs gate "$TAG" "$SHA" tag
       - name: Create and push annotated tag
         if: ${{ !inputs.dry_run }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          branch=dev
+          [[ "$TAG" == v1.2.* ]] && branch=main
+          [ "$(git ls-remote --exit-code origin "refs/heads/$branch" | cut -f1)" = "$SHA" ]
           git tag -a "$TAG" "$SHA" -m "$TAG"
           git -c push.followTags=false push origin "refs/tags/$TAG"
           peeled=$(git ls-remote --exit-code origin "refs/tags/$TAG^{}" | cut -f1)

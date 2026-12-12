@@ -30,6 +30,7 @@ Set-Location -LiteralPath $env:GTAR_REPO_PATH -ErrorAction Stop
   Write-Host "OK: $Tag -> $Sha (package.json $ver)"
   $freshTip = git -C $Repo ls-remote --exit-code $Canonical 'refs/heads/dev'; Run 'recheck remote dev'
   if (($freshTip -split '\s+')[0] -cne $Sha) { throw 'Canonical dev changed after review' }
+  node .github/deployment.cjs gate $Tag $Sha fallback-tag; Run 'validate active release issue and live refs'
   git -C $Repo tag -a $Tag $Sha -m $Tag; Run 'tag'
   git -C $Repo -c push.followTags=false -c credential.helper= -c 'credential.helper=!gh auth git-credential' push $Canonical "refs/tags/$Tag"; Run 'push tag'
   $peeled = git -C $Repo ls-remote --exit-code $Canonical "refs/tags/$Tag^{}"; Run 'read back tag'
