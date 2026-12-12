@@ -276,9 +276,9 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
         <div className="space-y-3">
           <div
             data-testid="workspace-setlist-header"
-            className="ui-setlist-card flex flex-col md:flex-row md:items-center md:justify-between gap-3 p-3.5 bg-app-setlist border border-app-border rounded-2xl"
+            className="ui-setlist-card flex flex-wrap items-center justify-between gap-3 p-3.5 bg-app-setlist border border-app-border rounded-2xl"
           >
-            <div className="flex items-center gap-3 min-w-0 w-full md:w-auto md:flex-1">
+            <div className="flex items-center gap-3 min-w-0 flex-1 basis-[20rem]">
               <div className="w-10 h-10 rounded-xl bg-app-section/15 text-app-section flex items-center justify-center shrink-0">
                 <ListMusic className="w-6 h-6" />
               </div>
@@ -410,7 +410,7 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
                 )}
               </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0 pt-2 border-t border-app-border/40 md:border-t-0 md:pt-0">
+            <div className="flex flex-wrap items-center gap-2 max-w-full">
               {entries.length > 0 && (
                 <button
                   type="button"
