@@ -1,0 +1,90 @@
+if (-not $env:GTAR_REPO_PATH -or -not [IO.Path]::IsPathRooted($env:GTAR_REPO_PATH)) { throw 'Configure the absolute GTAR_REPO_PATH first' }
+Set-Location -LiteralPath $env:GTAR_REPO_PATH -ErrorAction Stop
+& {
+  $ErrorActionPreference = 'Stop'
+  $PSNativeCommandUseErrorActionPreference = $false
+  function Run($label) { if ($LASTEXITCODE -ne 0) { throw "FAILED: $label (exit $LASTEXITCODE)" } }
+
+  $Repo = 'ozzzmond/GTAR'
+  $Tag = 'v1.1.X-dev.1'
+  $Sha = '<full 40-char dev SHA>'
+  $Mode = 'false'
+
+  $ControllerSha = '<full reviewed current main controller SHA>'
+  $ProdVersion = '1.2.X'
+  if ($Tag -cnotmatch '^v1\.1\.(0|[1-9][0-9]*)-dev\.([1-9][0-9]*)$') { throw 'Invalid DEV release tag' }
+  $patch = [long]$Matches[1] + [long]$Matches[2]
+  if ($ProdVersion -cne "1.2.$patch" -or $ControllerSha -cnotmatch '^[0-9a-f]{40}$') {
+    throw 'Use the approved exact current controller SHA and mapped PROD runtime version'
+  }
+  if ($Sha -cnotmatch '^[0-9a-f]{40}$') { throw 'Use the approved full lowercase DEV SHA' }
+  $refs = @(git ls-remote "https://github.com/$Repo.git" 'refs/heads/main' 'refs/heads/dev' "refs/tags/v$ProdVersion" "refs/tags/$Tag" "refs/tags/$Tag^{}")
+  Run 'read canonical release refs'
+  $byRef = @{}
+  foreach ($line in $refs) { $object, $ref = $line -split '\s+'; $byRef[$ref] = $object }
+  $devCommit = $byRef["refs/tags/$Tag^{}"]
+  if (-not $devCommit) { $devCommit = $byRef["refs/tags/$Tag"] }
+  if ($byRef['refs/heads/main'] -cne $ControllerSha -or $byRef['refs/heads/dev'] -cne $Sha -or
+      $devCommit -cne $Sha -or $byRef.ContainsKey("refs/tags/v$ProdVersion")) {
+    throw 'Controller, DEV checkpoint or prospective PROD tag state changed. Review before dispatch.'
+  }
+  $DryRunId = '<verified dry-run ID>'
+  if ($DryRunId -cnotmatch '^[1-9][0-9]*$') { throw 'Enter the verified Step A3 run ID' }
+  $receipt = gh run view $DryRunId --repo $Repo --json conclusion,event,headBranch,headSha,workflowName,createdAt,jobs
+  Run 'read verified dry run'
+  $dry = $receipt | ConvertFrom-Json
+  if ($dry.conclusion -cne 'success' -or $dry.event -cne 'workflow_dispatch' -or
+      $dry.headBranch -cne 'main' -or $dry.headSha -cne $ControllerSha -or
+      $dry.workflowName -cne 'GTAR Web PWA PROD Promotion') { throw 'Dry-run controller, workflow or outcome differs' }
+  if (((Get-Date).ToUniversalTime() - ([datetime]$dry.createdAt).ToUniversalTime()).TotalHours -gt 24) { throw 'Dry run is older than 24 hours. Run a fresh dry run.' }
+  # A real run skips nothing. A dry run must show validate, promote and verify skipped.
+  foreach ($name in @('validate', 'promote', 'verify')) {
+    $job = @($dry.jobs | Where-Object { $_.name -like "*$name*" })
+    if (-not $job -or @($job | Where-Object { $_.conclusion -cne 'skipped' })) { throw "Run $DryRunId is not a dry run ($name was not skipped)" }
+  }
+
+  $actor = gh api user --jq '.login'; Run 'read GitHub CLI actor'
+  if ($actor -cne 'ozzzmond') { throw 'The owner must dispatch Phase A' }
+
+  # Recheck immediately before the write. The prompt above can leave refs stale.
+  $fresh = @(git ls-remote "https://github.com/$Repo.git" 'refs/heads/main' 'refs/heads/dev' "refs/tags/v$ProdVersion")
+  Run 'recheck canonical release refs'
+  $freshRef = @{}
+  foreach ($line in $fresh) { $object, $ref = $line -split '\s+'; $freshRef[$ref] = $object }
+  if ($freshRef['refs/heads/main'] -cne $ControllerSha -or $freshRef['refs/heads/dev'] -cne $Sha -or
+      $freshRef.ContainsKey("refs/tags/v$ProdVersion")) { throw 'Refs changed after review. Nothing was dispatched.' }
+
+  $body = @{
+    ref = 'main'
+    inputs = @{ dev_tag = $Tag; expected_sha = $Sha; dry_run = $Mode }
+  } | ConvertTo-Json -Depth 3 -Compress
+  $response = $body | gh api --method POST "repos/$Repo/actions/workflows/release.yml/dispatches" `
+    -H 'X-GitHub-Api-Version: 2026-03-10' --input -
+  Run 'dispatch release.yml'
+  $dispatch = $response | ConvertFrom-Json
+  if (-not $dispatch.workflow_run_id -or -not $dispatch.html_url) {
+    throw 'No exact run ID returned. Reconcile in GitHub Actions before any further dispatch.'
+  }
+  $started = gh run view $dispatch.workflow_run_id --repo $Repo --json headSha | ConvertFrom-Json
+  Run 'read dispatched run controller'
+  if ($started.headSha -cne $ControllerSha) {
+    Write-Warning "Run $($dispatch.workflow_run_id) controller is $($started.headSha), not the reviewed $ControllerSha. Cancel it in GitHub Actions and reconcile."
+  }
+  [pscustomobject]@{
+    Workflow = 'release.yml'
+    Controller = 'main'
+    ExpectedControllerSha = $ControllerSha
+    RunControllerSha = $started.headSha
+    ProdVersion = $ProdVersion
+    ProdTagState = 'EXPECTED_ABSENT'
+    RunId = $dispatch.workflow_run_id
+    Url = $dispatch.html_url
+    DevTag = $Tag
+    ExpectedSha = $Sha
+    DryRun = $Mode
+    VerifiedDryRunId = $DryRunId
+    DispatchActor = $actor
+  } | Format-List
+  Write-Host "Inspect with: gh run view $($dispatch.workflow_run_id) --repo $Repo"
+  Write-Host "Record owner dispatch and verify the exact run, checks and PROD identity: $Tag / $Sha / $ProdVersion."
+}
