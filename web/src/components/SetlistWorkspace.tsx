@@ -141,6 +141,41 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
     setLocalOpenSetlistId(id)
     onOpenSetlistChange?.(id)
   }
+  // #771: File Explorer-style multi-select (Ctrl/Cmd toggles, Shift selects a range).
+  const [rawSelectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [anchorId, setAnchorId] = useState<string | null>(null)
+  const visibleKey = setlists.map(sl => String(sl.id)).join('|')
+  // Selection only ever counts setlists still visible in the current scope.
+  const selectedIds = useMemo(() => {
+    const visible = new Set(visibleKey ? visibleKey.split('|') : [])
+    return new Set([...rawSelectedIds].filter(id => visible.has(id)))
+  }, [rawSelectedIds, visibleKey])
+  const clearSelection = () => { setSelectedIds(new Set()); setAnchorId(null) }
+  const handleCardClick = (e: React.MouseEvent, id: string) => {
+    if (e.shiftKey && anchorId !== null) {
+      const ids = setlists.map(sl => String(sl.id))
+      const from = ids.indexOf(anchorId), to = ids.indexOf(id)
+      if (from >= 0 && to >= 0) {
+        const range = ids.slice(Math.min(from, to), Math.max(from, to) + 1)
+        setSelectedIds(e.ctrlKey || e.metaKey ? new Set([...selectedIds, ...range]) : new Set(range))
+        return true
+      }
+    }
+    if (e.ctrlKey || e.metaKey || e.shiftKey) {
+      setSelectedIds(old => { const next = new Set(old); if (next.has(id)) next.delete(id); else next.add(id); return next })
+      setAnchorId(id)
+      return true
+    }
+    if (selectedIds.size > 0) clearSelection()
+    return false
+  }
+  const moveSelectedToFolder = (folderId: string | null) => {
+    for (const id of selectedIds) {
+      const sl = setlists.find(item => String(item.id) === id)
+      if (sl && (sl.folderId ?? null) !== folderId) onSetlistFolderChange?.(sl.id, folderId)
+    }
+    clearSelection()
+  }
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | number | null>(null)
   const [editingSetlistId, setEditingSetlistId] = useState<string | number | null>(null)
   const [setlistNameInput, setSetlistNameInput] = useState('')
@@ -632,6 +667,28 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
             )}
           </div>
 
+          {selectedIds.size > 0 && (
+            <div data-testid="setlist-selection-bar" role="toolbar" aria-label="Selected setlists"
+              onKeyDown={e => { if (e.key === 'Escape') clearSelection() }}
+              className="flex flex-wrap items-center gap-2 rounded-xl border border-app-border bg-app-surface px-3 py-1.5 text-xs text-app-text">
+              <span data-testid="setlist-selection-count" className="font-semibold">{selectedIds.size} selected</span>
+              {onSetlistFolderChange && (
+                <label className="flex items-center gap-1.5 text-app-muted">
+                  <span>Move to</span>
+                  <select aria-label="Move selected setlists to folder" data-testid="setlist-selection-move" value="__none"
+                    onChange={e => { if (e.target.value !== '__none') moveSelectedToFolder(e.target.value || null) }}
+                    className="bg-app-base border border-app-border rounded px-1.5 py-0.5 text-xs text-app-text outline-none focus:border-app-action cursor-pointer">
+                    <option value="__none" disabled>Choose folder</option>
+                    <option value="">Unfiled</option>
+                    {folders?.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
+                  </select>
+                </label>
+              )}
+              <button type="button" data-testid="setlist-selection-clear" onClick={clearSelection}
+                className="ml-auto min-h-9 px-2.5 rounded-lg bg-app-base text-app-muted hover:text-app-heading cursor-pointer">Clear</button>
+            </div>
+          )}
+
           {setlists.length === 0 ? (
             <div data-testid="workspace-empty-collection" className={emptyState}>
               <ListMusic className="w-8 h-8 text-app-muted mx-auto mb-2" />
@@ -643,7 +700,8 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
               {setlists.map(sl => {
                 const count = sl.songs?.length || 0
                 const created = formatCreated(sl.createdAt)
-                const isSelected = isEffectiveWorkspace && openSetlist?.id === sl.id
+                const isMultiSelected = selectedIds.has(String(sl.id))
+                const isSelected = isMultiSelected || (isEffectiveWorkspace && openSetlist?.id === sl.id)
                 return (
                   <SwipeableActionCard
                     key={sl.id}
@@ -652,7 +710,7 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
                     dragSetlistId={sl.id}
                     disabled={confirmDeleteId === sl.id}
                     ariaLabel={`Open setlist ${sl.name}`}
-                    onClick={() => { if (confirmDeleteId !== sl.id) setOpenSetlistId(sl.id) }}
+                    onClick={e => { if (confirmDeleteId !== sl.id && !handleCardClick(e, String(sl.id))) setOpenSetlistId(sl.id) }}
                     leftAction={menu?.onShareSetlist ? {
                       icon: <Share2 className="w-4 h-4" />,
                       label: 'Share Setlist',

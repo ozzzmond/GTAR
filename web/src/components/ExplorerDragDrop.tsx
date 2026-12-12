@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import type { ActiveSongState, SetlistFolder, WebSetlist } from '../types/gtar'
 import { songHasTag } from '../utils/songTags'
+import { validateFolderParentChange } from '../utils/folders'
 
 type Id = string | number
 interface Props {
@@ -10,13 +11,15 @@ interface Props {
   onTag: (ids: Id[], tag: string) => unknown
   onSetlist: (setlistId: Id, ids: Id[]) => unknown
   onFolder: (id: Id, folderId: string | null) => unknown
+  /** Desktop only: move a folder (with its contents) under another folder, or to the root. */
+  onFolderMove?: (id: string, parentId: string | null) => unknown
   onTrash: (ids: Id[]) => void
   onTrashSetlist?: (id: Id) => void
   onTouchDrag: () => void
   onDropComplete?: () => void
 }
-type Payload = { kind: 'songs'; ids: Id[] } | { kind: 'setlist'; id: Id }
-const sourceSelector = '[data-explorer-drag-songs], [data-explorer-drag-setlist]'
+type Payload = { kind: 'songs'; ids: Id[] } | { kind: 'setlist'; id: Id } | { kind: 'folder'; id: string }
+const sourceSelector = '[data-explorer-drag-songs], [data-explorer-drag-setlist], [data-explorer-drag-folder]'
 const targetSelector = '[data-explorer-drop-tag], [data-explorer-drop-setlist], [data-explorer-drop-folder], [data-explorer-drop-trash]'
 const closest = (target: EventTarget | null, selector: string) => target instanceof window.Element ? target.closest<HTMLElement>(selector) : null
 
@@ -68,6 +71,7 @@ export function ExplorerDragDrop(props: Props) {
           if (!Array.isArray(ids) || !ids.length || !ids.every(id => typeof id === 'string' || typeof id === 'number')) return false
           payload = { kind: 'songs', ids }
         } else if (element.dataset.explorerDragSetlist) payload = { kind: 'setlist', id: element.dataset.explorerDragSetlist }
+        else if (element.dataset.explorerDragFolder) payload = { kind: 'folder', id: element.dataset.explorerDragFolder }
         if (!payload) return false
         source = element
         element.dataset.explorerDragActive = 'true'
@@ -78,6 +82,15 @@ export function ExplorerDragDrop(props: Props) {
     const validTarget = (element: HTMLElement | null) => {
       if (!payload || !element) return null
       const { setlists, folders } = current.current
+      if (payload.kind === 'folder') {
+        if (element.dataset.explorerDropFolder === undefined) return null
+        const parentId = element.dataset.explorerDropFolder || null
+        const movingId = payload.id
+        const moving = folders.find(folder => folder.id === movingId)
+        if (!moving || (moving.parentId ?? null) === parentId) return null
+        if (parentId && !folders.some(folder => folder.id === parentId)) return null
+        return validateFolderParentChange(folders, moving.id, parentId) ? element : null
+      }
       if (payload.kind === 'songs') {
         if (element.dataset.explorerDropTag !== undefined) return element
         if (element.dataset.explorerDropTrash !== undefined) return element
@@ -141,6 +154,8 @@ export function ExplorerDragDrop(props: Props) {
           if (missing.length) result = handlers.onTag(missing, tag)
         } else if (accepted.dataset.explorerDropSetlist !== undefined) result = handlers.onSetlist(accepted.dataset.explorerDropSetlist, ids)
         else handlers.onTrash(ids)
+      } else if (data.kind === 'folder') {
+        result = handlers.onFolderMove?.(data.id, accepted.dataset.explorerDropFolder || null)
       } else {
         const setlist = handlers.setlists.find(sl => !sl.isDeleted && String(sl.id) === String(data.id))
         const folderId = accepted.dataset.explorerDropFolder || null
@@ -153,14 +168,15 @@ export function ExplorerDragDrop(props: Props) {
     const dragstart = (event: DragEvent) => {
       reset()
       const element = closest(event.target, sourceSelector)
-      if (!element || closest(event.target, 'button, input, select, textarea, a')) return
+      if (!element) return
+      if (element.dataset.explorerDragFolder === undefined && closest(event.target, 'button, input, select, textarea, a')) return
       if (!start(element)) return
       // Match ExplorerNavigation's md breakpoint. Defer DOM insertion until native dragstart finishes.
       if (window.innerWidth < 768) openDrawer = setTimeout(() => {
         if (payload) current.current.onTouchDrag()
       }, 0)
       if (event.dataTransfer) {
-        event.dataTransfer.effectAllowed = payload?.kind === 'setlist' ? 'move' : 'copyMove'
+        event.dataTransfer.effectAllowed = payload?.kind === 'setlist' || payload?.kind === 'folder' ? 'move' : 'copyMove'
         // Firefox requires data. Never read external drag payloads on drop.
         event.dataTransfer.setData('text/plain', 'GTAR Explorer')
       }
@@ -171,7 +187,7 @@ export function ExplorerDragDrop(props: Props) {
       highlight(target)
       if (target) {
         event.preventDefault()
-        if (event.dataTransfer) event.dataTransfer.dropEffect = payload?.kind === 'setlist' || target.dataset.explorerDropTrash !== undefined ? 'move' : 'copy'
+        if (event.dataTransfer) event.dataTransfer.dropEffect = payload?.kind === 'setlist' || payload?.kind === 'folder' || target.dataset.explorerDropTrash !== undefined ? 'move' : 'copy'
       }
     }
     const dragleave = (event: DragEvent) => {

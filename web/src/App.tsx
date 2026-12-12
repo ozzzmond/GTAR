@@ -1646,6 +1646,7 @@ function LibraryApp() {
     <TagLibraryContext.Provider value={{ colors: tagColors, onColorChange: handleTagColor, onAddToTag: handleBulkAddToTag }}>
     {activeView === 'songbook' && <ExplorerDragDrop songs={songs} setlists={setlists} folders={folders}
       onTag={handleBulkAddToTag} onSetlist={handleManagerAddSongs} onFolder={handleSetlistFolderChange}
+      onFolderMove={(id, parentId) => { const folder = folders.find(item => item.id === id); return !!folder && handleSaveFolder({ ...folder, parentId, updatedAt: Date.now() }) }}
       onTrashSetlist={setTrashSetlistId}
       onTrash={ids => { setIsSetlistDrawerOpen(false); setTrashDropIds(ids) }}
       onTouchDrag={() => setIsSetlistDrawerOpen(true)} onDropComplete={() => setIsSetlistDrawerOpen(false)} />}
