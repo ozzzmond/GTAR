@@ -21,7 +21,6 @@ Set-Location -LiteralPath $env:GTAR_REPO_PATH -ErrorAction Stop
   if ($remote -cne $BaselineSha) { throw 'DEV advanced or the approved SHA differs' }
   $dev = git rev-parse --verify 'refs/heads/dev^{commit}'; Run 'read local dev'
   git merge-base --is-ancestor $dev $remote; Run 'ensure dev can fast-forward without losing commits'
-  if ((Read-Host 'Reviewed worktrees, stashes, local-only files and exact dev target? Type YES') -cne 'YES') { throw 'Stopped by owner' }
   git switch --no-overwrite-ignore dev; Run 'switch to dev'
   git merge --ff-only --no-overwrite-ignore $BaselineSha; Run 'fast-forward to reviewed dev SHA'
   $head = git rev-parse HEAD; Run 'read HEAD'

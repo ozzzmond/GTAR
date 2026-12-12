@@ -13,7 +13,7 @@ Kept as fail-closed technical checks: exact expected SHA and tag absence with re
 
 D1 gate is now automatic: no migration file change in the cumulative source range passes. Any migration file in range stops the script; handle D1 as a separate task and rerun.
 
-Trade-off: the `PHASE_B_GO` comment and the typed `YES` were the only recorded owner approval for PROD and GTAR1 publication. V3.4 keeps who and what in the audit trail (workflow run, tag, issue summary comment) but not an explicit approval. Running a script or dispatching a workflow is now the approval. Phase C prompts are unchanged.
+Trade-off: the `PHASE_B_GO` comment and the typed `YES` were the only recorded owner approval for PROD and GTAR1 publication. V3.4 keeps who and what in the audit trail (workflow run, tag, issue summary comment) but not an explicit approval. Running a script or dispatching a workflow is now the approval. Phase C local sync prompt is also removed; its read-only checks remain.
 
 
 | Phase | Outcome | Execution and owner gate |
@@ -953,7 +953,6 @@ Set-Location -LiteralPath $env:GTAR_REPO_PATH -ErrorAction Stop
   if ($remote -cne $BaselineSha) { throw 'DEV advanced or the approved SHA differs' }
   $dev = git rev-parse --verify 'refs/heads/dev^{commit}'; Run 'read local dev'
   git merge-base --is-ancestor $dev $remote; Run 'ensure dev can fast-forward without losing commits'
-  if ((Read-Host 'Reviewed worktrees, stashes, local-only files and exact dev target? Type YES') -cne 'YES') { throw 'Stopped by owner' }
   git switch --no-overwrite-ignore dev; Run 'switch to dev'
   git merge --ff-only --no-overwrite-ignore $BaselineSha; Run 'fast-forward to reviewed dev SHA'
   $head = git rev-parse HEAD; Run 'read HEAD'
