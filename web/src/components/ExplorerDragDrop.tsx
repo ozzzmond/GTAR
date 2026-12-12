@@ -85,7 +85,8 @@ export function ExplorerDragDrop(props: Props) {
       if (payload.kind === 'folder') {
         if (element.dataset.explorerDropFolder === undefined) return null
         const parentId = element.dataset.explorerDropFolder || null
-        const moving = folders.find(folder => folder.id === payload!.id)
+        const movingId = payload.id
+        const moving = folders.find(folder => folder.id === movingId)
         if (!moving || (moving.parentId ?? null) === parentId) return null
         if (parentId && !folders.some(folder => folder.id === parentId)) return null
         return validateFolderParentChange(folders, moving.id, parentId) ? element : null
