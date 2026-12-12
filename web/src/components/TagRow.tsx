@@ -31,9 +31,11 @@ export function TagRow({ tag, onChange, children }: { tag: string; onChange?: (t
     if (onColorChange?.(tag, color?.toLowerCase())) { setHex(color ?? ''); setError('') }
     else setError('Tag color was not saved. Resolve the storage conflict and retry.')
   }
+  const openEditor = () => { if (onChange && !open) { setName(tag); setHex(savedColor); setOpen(true) } }
   return <div>
-    <div className="flex items-center min-w-0 max-sm:rounded-xl">{children}
-      {onChange && <button type="button" aria-label={`Tag actions for ${tag}`} aria-expanded={open} className={rowActionBtn}
+    <div className="flex items-center min-w-0 max-sm:rounded-xl" title={onChange ? 'Double-click or press F2 to rename' : undefined}
+      onDoubleClick={openEditor} onKeyDown={event => { if (event.key === 'F2' && event.target === event.currentTarget.firstElementChild) { event.preventDefault(); openEditor() } }}>{children}
+      {onChange && <button type="button" aria-label={`Tag actions for ${tag}`} aria-expanded={open} title="Rename, color or remove" className={rowActionBtn}
         onClick={() => { if (open) close(); else { setName(tag); setHex(savedColor); setOpen(true) } }}>
         <span className="max-sm:hidden">...</span>
         <MoreHorizontal className="size-5 sm:hidden" aria-hidden="true" />

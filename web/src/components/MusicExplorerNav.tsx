@@ -58,6 +58,7 @@ export const MusicExplorerNav: React.FC<MusicExplorerNavProps> = ({
   onOpenTrash,
 }) => {
   const { colors } = useTagLibrary()
+  const [creatorHost, setCreatorHost] = useState<HTMLDivElement | null>(null)
   const [songbookExpanded, setSongbookExpanded] = useState(true)
   const [tagsExpanded, setTagsExpanded] = useState(true)
   const [setlistsExpanded, setSetlistsExpanded] = useState(true)
@@ -201,6 +202,7 @@ export const MusicExplorerNav: React.FC<MusicExplorerNavProps> = ({
         )}
         {setlistsExpanded && (
           <div className="space-y-0.5 pl-1 max-sm:space-y-1 max-sm:pl-0">
+            <div ref={setCreatorHost} data-testid="explorer-folder-creator" />
             <button
               type="button"
               data-testid="explorer-nav-all-setlists"
@@ -233,7 +235,7 @@ export const MusicExplorerNav: React.FC<MusicExplorerNavProps> = ({
               </div>)}
             </div>
             <ExplorerFolderTree folders={folders} setlists={setlists} selectedId={currentSelection.type === 'FOLDER' ? currentSelection.folderId : undefined}
-              onSelect={folderId => select({ type: 'FOLDER', folderId })} onSave={onSaveFolder} onDelete={onDeleteFolder} />
+              onSelect={folderId => select({ type: 'FOLDER', folderId })} onSave={onSaveFolder} onDelete={onDeleteFolder} creatorHost={creatorHost} />
           </div>
         )}
         {/* #359: Trash Bin at end of Setlists & Folders section */}
