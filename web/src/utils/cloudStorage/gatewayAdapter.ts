@@ -31,8 +31,29 @@ export function createGatewayAdapter(fetchImpl: FetchLike = (input, init) => fet
   }
   const vaultHeaders = (vaultId: string, extra: Record<string, string> = {}) => ({ 'X-GTAR-Vault': vaultId, ...extra })
 
+  const passkeyPath = (hash: string) => {
+    if (!/^[0-9a-f]{64}$/.test(hash)) throw new CloudStorageError('INVALID_REQUEST')
+    return `/passkeys/${hash}`
+  }
+
   return {
     id: 'gtar-gateway',
+    passkeys: {
+      async put(hash, vaultId, wrapped) {
+        const response = await call(passkeyPath(hash), { method: 'PUT', headers: vaultHeaders(vaultId, { 'Content-Type': 'application/octet-stream' }), body: wrapped as BodyInit })
+        if (!response.ok) throw new CloudStorageError(await errorCode(response))
+      },
+      async get(hash) {
+        const response = await call(passkeyPath(hash), { method: 'GET' })
+        if (response.status === 404) return null
+        if (!response.ok) throw new CloudStorageError(await errorCode(response))
+        return response.arrayBuffer()
+      },
+      async remove(hash, vaultId) {
+        const response = await call(passkeyPath(hash), { method: 'DELETE', headers: vaultHeaders(vaultId) })
+        if (!response.ok) throw new CloudStorageError(await errorCode(response))
+      },
+    },
     async status(): Promise<CloudStatus> {
       let response: Response
       try {

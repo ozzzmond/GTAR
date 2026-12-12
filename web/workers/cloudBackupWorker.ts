@@ -118,6 +118,7 @@ export async function handleCloudBackup(request: Request, env: CloudBackupEnv, n
   if (request.headers.get('Sec-Fetch-Site') === 'cross-site') return reply({ error: 'DENIED' }, 403)
 
   if (path === '/shares' || path.startsWith('/shares/')) return handleShares(request, bucket, path, now)
+  if (path.startsWith('/passkeys/')) return handlePasskeys(request, bucket, path)
 
   const vault = request.headers.get('X-GTAR-Vault') ?? ''
   if (!VAULT.test(vault)) return reply({ error: 'INVALID_REQUEST' }, 400)
@@ -150,6 +151,50 @@ export async function handleCloudBackup(request: Request, env: CloudBackupEnv, n
       const object = await bucket.get(`${base}/h/${match[1]}`)
       if (!object) return reply({ error: 'NOT_FOUND' }, 404)
       return binary(await object.arrayBuffer(), match[1])
+    }
+    return reply({ error: 'INVALID_REQUEST' }, 400)
+  } catch {
+    return reply({ error: 'UNAVAILABLE' }, 503)
+  }
+}
+
+// #773 optional passkey unlock. The browser wraps the recovery code with a key derived from the
+// passkey's WebAuthn PRF output and stores only that ciphertext here, addressed by the SHA-256 of the
+// credential id (which a discoverable-credential sign-in in a fresh browser reveals). The Worker
+// never sees the PRF output, the code or the vault key. Removing it needs the vault id, which is
+// recorded as metadata when the entry is stored. The recovery code stays the independent fallback.
+export const MAX_PASSKEY_BYTES = 1024
+const PASSKEY_PATH = /^\/passkeys\/([0-9a-f]{64})$/
+
+async function handlePasskeys(request: Request, bucket: R2BucketLike, path: string): Promise<Response> {
+  const match = PASSKEY_PATH.exec(path)
+  if (!match) return reply({ error: 'INVALID_REQUEST' }, 400)
+  const key = `p/${match[1]}`
+  try {
+    if (request.method === 'GET') {
+      const object = await bucket.get(key)
+      if (!object) return reply({ error: 'NOT_FOUND' }, 404)
+      return new Response(await object.arrayBuffer(), { headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' } })
+    }
+    const vault = request.headers.get('X-GTAR-Vault') ?? ''
+    if (!VAULT.test(vault)) return reply({ error: 'INVALID_REQUEST' }, 400)
+    if (request.method === 'PUT') {
+      // Credential ids are random per enrollment: an existing entry is never replaced by another vault.
+      const existing = await bucket.get(key)
+      if (existing) return reply({ error: 'DENIED' }, 403)
+      const declared = Number(request.headers.get('Content-Length') ?? '0')
+      if (declared > MAX_PASSKEY_BYTES) return reply({ error: 'TOO_LARGE_OR_EMPTY', maxBytes: MAX_PASSKEY_BYTES }, 413)
+      const data = await request.arrayBuffer()
+      if (!data.byteLength || data.byteLength > MAX_PASSKEY_BYTES) return reply({ error: 'TOO_LARGE_OR_EMPTY', maxBytes: MAX_PASSKEY_BYTES }, 413)
+      await bucket.put(key, data, { customMetadata: { vault } })
+      return reply({ stored: true })
+    }
+    if (request.method === 'DELETE') {
+      const object = await bucket.get(key)
+      if (!object) return reply({ removed: true })
+      if (object.customMetadata?.vault !== vault) return reply({ error: 'DENIED' }, 403)
+      await bucket.delete(key)
+      return reply({ removed: true })
     }
     return reply({ error: 'INVALID_REQUEST' }, 400)
   } catch {

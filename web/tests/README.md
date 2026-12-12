@@ -248,6 +248,7 @@ New or renamed tests await a human choice of primary category.
 - [cloudBackupDialog689.test.cjs](cloudBackupDialog689.test.cjs)
 - [cloudBackupFoundation689.test.cjs](cloudBackupFoundation689.test.cjs)
 - [cloudBackupNow689.test.cjs](cloudBackupNow689.test.cjs)
+- [cloudBackupPasskey773.test.cjs](cloudBackupPasskey773.test.cjs)
 - [cloudBackupProdGtar1716.test.cjs](cloudBackupProdGtar1716.test.cjs)
 - [cloudSetlistSharing690.test.cjs](cloudSetlistSharing690.test.cjs)
 - [cloudSetlistSharingUi690.test.cjs](cloudSetlistSharingUi690.test.cjs)

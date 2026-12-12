@@ -1,9 +1,9 @@
 import React, { Suspense, useEffect, useState } from 'react'
-import { CloudUpload, Copy, Eye, EyeOff, Inbox, KeyRound, RotateCcw, Share2 } from 'lucide-react'
+import { CloudUpload, Copy, Eye, EyeOff, Fingerprint, Inbox, KeyRound, RotateCcw, Share2 } from 'lucide-react'
 import { AppModal, AppModalSection } from './AppModal'
 import { outlinedButton, primaryButton, secondaryButton, tone } from './backupCenterUi'
 import {
-  forgetRecoveryCode, readRecoveryCode, saveRecoveryCode, setCloudBackupEnabled, useCloudBackupEnabled,
+  forgetPasskeyHash, forgetRecoveryCode, readPasskeyHash, readRecoveryCode, savePasskeyHash, saveRecoveryCode, setCloudBackupEnabled, useCloudBackupEnabled,
 } from '../utils/cloudBackupSettings'
 import { openBackupCenterWithRestore } from '../utils/backupCenter'
 import { readPersistedLibrary } from '../utils/syncJournal'
@@ -24,6 +24,8 @@ const loadCloud = async () => {
   return { adapter: createGatewayAdapter(), ...vault }
 }
 
+const loadPasskey = () => import('../utils/cloudStorage/passkey')
+
 const kb = (bytes: number) => bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
 const when = (iso: string) => { try { return new Date(iso).toLocaleString() } catch { return iso } }
 
@@ -35,6 +37,12 @@ const ERRORS: Record<string, string> = {
   INTEGRITY_CHECK_FAILED: 'This backup could not be opened with this recovery code, or it was damaged. Nothing was changed.',
   UNKNOWN_FORMAT: 'This backup was made by a newer GTAR version or is damaged. Nothing was changed.',
   NO_LIBRARY: 'Could not read the library saved on this device. Nothing was uploaded.',
+  PASSKEY_CANCELLED: 'Passkey cancelled. Nothing was changed. You can still use your recovery code.',
+  PASSKEY_UNSUPPORTED: 'This browser or passkey provider cannot be used for passkey unlock. Use your recovery code.',
+  PASSKEY_NO_PRF: 'This passkey provider does not support the secret GTAR needs (WebAuthn PRF). Use your recovery code.',
+  PASSKEY_UNLOCK_FAILED: 'That passkey could not open a Cloud Backup. Use your recovery code.',
+  PASSKEY_NOT_FOUND: 'No Cloud Backup passkey was found for the passkey you chose. Use your recovery code.',
+  PASSKEY_FAILED: 'Passkey step failed. Nothing was changed. Use your recovery code.',
   INVALID_RECOVERY_CODE: 'That is not a valid recovery code. It has 32 letters and numbers.',
 }
 const message = (error: unknown) => {
@@ -78,6 +86,8 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
   const [listTick, setListTick] = useState(0)
   const [tab, setTab] = useState<Tab>('backup')
   const [showCodeSettings, setShowCodeSettings] = useState(false)
+  const [passkeyHash, setPasskeyHash] = useState<string | null>(() => readPasskeyHash())
+  const [passkeyOffered] = useState(() => typeof window !== 'undefined' && !!navigator.credentials && typeof window.PublicKeyCredential === 'function')
 
   // One status request when the dialog opens with the switch on; nothing while off.
   useEffect(() => {
@@ -135,6 +145,42 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
     const normalized = normalizeRecoveryCode(typedCode)
     if (!normalized) throw new Error('INVALID_RECOVERY_CODE')
     keepCode(formatRecoveryCode(normalized))
+  })
+
+  // #773 Unlock in a fresh browser: nothing is stored or changed unless the passkey opens a vault.
+  const handlePasskeyUnlock = () => run('passkey', async () => {
+    const [cloud, pk] = await Promise.all([loadCloud(), loadPasskey()])
+    if (!cloud.adapter.passkeys) throw new pk.PasskeyError('PASSKEY_UNSUPPORTED')
+    const { credentialId, prfOutput } = await pk.getPasskeyUnlock()
+    const hash = await pk.credentialHash(credentialId)
+    const wrapped = await cloud.adapter.passkeys.get(hash)
+    if (!wrapped) throw new pk.PasskeyError('PASSKEY_NOT_FOUND')
+    keepCode(await pk.unwrapRecoveryCode(wrapped, prfOutput, hash))
+    setPasskeyHash(hash)
+    savePasskeyHash(hash)
+    setFeedback({ type: 'success', text: 'Unlocked with your passkey.' })
+  })
+
+  const handlePasskeySetup = () => run('passkey', async () => {
+    if (!code) return
+    const [cloud, pk] = await Promise.all([loadCloud(), loadPasskey()])
+    if (!cloud.adapter.passkeys) throw new pk.PasskeyError('PASSKEY_UNSUPPORTED')
+    const vault = await cloud.deriveVault(code)
+    const { credentialId, prfOutput } = await pk.createPasskey()
+    const hash = await pk.credentialHash(credentialId)
+    await cloud.adapter.passkeys.put(hash, vault.id, await pk.wrapRecoveryCode(code, prfOutput, hash))
+    setPasskeyHash(hash)
+    savePasskeyHash(hash)
+    setFeedback({ type: 'success', text: 'Passkey set up. In another browser with this passkey, choose Unlock with passkey. Keep your recovery code: it still opens everything if the passkey is lost.' })
+  })
+
+  const handlePasskeyRemove = () => run('passkey', async () => {
+    if (!code || !passkeyHash) return
+    const cloud = await loadCloud()
+    await cloud.adapter.passkeys?.remove(passkeyHash, (await cloud.deriveVault(code)).id)
+    forgetPasskeyHash()
+    setPasskeyHash(null)
+    setFeedback({ type: 'info', text: 'Passkey unlock removed. Your recovery code and cloud backups are unchanged.' })
   })
 
   const handleBackupNow = () => run('backup', async () => {
@@ -217,6 +263,14 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
             className="w-full min-h-11 bg-app-base border border-app-border rounded-xl px-3 py-2 text-sm font-mono text-app-heading"
           />
           <button type="button" data-testid="cloud-backup-use-code" disabled={!!busy || !typedCode.trim()} className={outlinedButton} onClick={() => { void handleUseTypedCode() }}>Use this code</button>
+          {passkeyOffered && (
+            <>
+              <button type="button" data-testid="cloud-backup-passkey-unlock" disabled={!!busy} className={outlinedButton} onClick={() => { void handlePasskeyUnlock() }}>
+                <Fingerprint className="w-4 h-4" aria-hidden="true" /> {busy === 'passkey' ? 'Waiting for passkey…' : 'Unlock with passkey'}
+              </button>
+              <p className="text-xs text-app-muted">Optional. Uses a passkey you set up earlier. The recovery code always works too.</p>
+            </>
+          )}
         </div>
       )}
     </AppModalSection>
@@ -271,6 +325,15 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
               {showCode ? <EyeOff className="w-4 h-4" aria-hidden="true" /> : <Eye className="w-4 h-4" aria-hidden="true" />}
             </button>
           </div>
+          {passkeyOffered && (passkeyHash ? (
+            <button type="button" data-testid="cloud-backup-passkey-remove" disabled={!!busy} className={outlinedButton} onClick={() => { void handlePasskeyRemove() }}>
+              <Fingerprint className="w-4 h-4" aria-hidden="true" /> Remove passkey unlock
+            </button>
+          ) : (
+            <button type="button" data-testid="cloud-backup-passkey-setup" disabled={!!busy} className={outlinedButton} onClick={() => { void handlePasskeySetup() }}>
+              <Fingerprint className="w-4 h-4" aria-hidden="true" /> {busy === 'passkey' ? 'Waiting for passkey…' : 'Set up passkey'}
+            </button>
+          ))}
           {confirmForget ? (
             <button type="button" data-testid="cloud-backup-forget-confirm" className={outlinedButton} onClick={handleForget}>Confirm: remove the code from this device</button>
           ) : (
