@@ -17,6 +17,8 @@ on:
         default: true
 permissions:
   contents: read
+  issues: read
+  actions: read
 concurrency:
   group: gtar-prod-promotion
   cancel-in-progress: false
@@ -32,6 +34,7 @@ env:
   CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
 jobs:
   plan:
+    if: github.actor == 'ozzzmond' && github.triggering_actor == 'ozzzmond'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -106,7 +109,12 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
-      - name: Fresh post-approval gates and one atomic non-force transaction
+      - name: Recheck release issue, CI, schema and Workers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WORKER_PINS: ${{ vars.WORKER_PINS }}
+        run: node .github/deployment.cjs gate "$DEV_TAG" "$EXPECTED_SHA" promote
+      - name: Fresh gates and one atomic non-force transaction
         id: promote
         env:
           VALIDATED_SHA: ${{ needs.plan.outputs.sha }}
