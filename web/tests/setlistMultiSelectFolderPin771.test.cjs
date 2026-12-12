@@ -74,3 +74,19 @@ test('double-click opens the rename editor for folders and tags', async () => {
     assert.ok(m.host.querySelector('form[aria-label="Edit tag rock"] input[aria-label="Tag name"]'))
   } finally { await m.done() }
 })
+
+test('editing an existing folder opens its editor directly under that folder row', async () => {
+  const React = require('react')
+  const { MusicExplorerNav } = require('../src/components/MusicExplorerNav.tsx')
+  const songs = h.library(1, 0).songs
+  const folders = [{ id: 'f1', name: 'F1', parentId: null }, { id: 'f2', name: 'F2', parentId: null }, { id: 'f3', name: 'F3', parentId: null }]
+  const m = await mount(React.createElement(MusicExplorerNav, { songs, setlists: lists, folders, currentSelection: { type: 'ALL_SETLISTS' }, onSelect() {}, onSaveFolder: () => true }))
+  try {
+    await m.act(async () => m.host.querySelector('[aria-label="Folder actions for F2"]').click())
+    const form = m.host.querySelector('form[aria-label="Folder editor"]')
+    const f2 = m.host.querySelector('[data-explorer-drop-folder="f2"]')
+    const f3 = m.host.querySelector('[data-explorer-drop-folder="f3"]')
+    assert.ok(f2.compareDocumentPosition(form) & 4, 'editor follows the F2 row')
+    assert.ok(form.compareDocumentPosition(f3) & 4, 'editor precedes the F3 row')
+  } finally { await m.done() }
+})

@@ -40,6 +40,7 @@ export function ExplorerFolderTree({ folders, setlists, selectedId, onSelect, on
       </button>
       {onSave && <button type="button" className={button} aria-label={`Folder actions for ${folder.name}`} onClick={() => edit(folder)}><MoreHorizontal className="h-4 w-4 max-sm:size-5" aria-hidden="true" /></button>}
     </div>
+    {editing?.id === folder.id && !isNew && editor}
     {!collapsed.has(folder.id) && children.length > 0 && (
       <div className={`ml-3 border-l border-app-border pl-1 max-sm:ml-0 ${depth < 3 ? 'max-sm:pl-2' : 'max-sm:border-l-0 max-sm:pl-0'}`}>
         {children.map(child => renderNode(child, depth + 1))}
@@ -123,6 +124,5 @@ export function ExplorerFolderTree({ folders, setlists, selectedId, onSelect, on
   return <div data-testid="explorer-folder-tree">
     {onSave && (creatorHost ? createPortal(creator, creatorHost) : creator)}
     {buildFolderTree(folders).map(node => renderNode(node, 0))}
-    {!isNew && editor}
   </div>
 }
