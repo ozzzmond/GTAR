@@ -10,8 +10,6 @@ Set-Location -LiteralPath $env:GTAR_REPO_PATH -ErrorAction Stop
   $ExporterExcludesClaude = $false
   $ExpectedMain = '<approved current GTAR1 main SHA>'
   $ExpectedDemo = '<approved current GTAR1 demo SHA>'
-  $PhaseBIssueRepo = 'ozzzmond/GTAR1' # Set to ozzzmond/GTAR if tracked there.
-  $PhaseBIssue = '<Phase B issue number>'
   $SourceRemote = 'https://github.com/ozzzmond/GTAR.git'
   $TargetRemote = 'https://github.com/ozzzmond/GTAR1.git'
   $GtarRepo = $env:GTAR_REPO_PATH
@@ -24,8 +22,6 @@ Set-Location -LiteralPath $env:GTAR_REPO_PATH -ErrorAction Stop
   foreach ($value in @($ExpectedMain, $ExpectedDemo)) {
     if ($value -cnotmatch '^[0-9a-f]{40}$') { throw 'Use the approved exact target SHAs' }
   }
-  if ($PhaseBIssueRepo -notin @('ozzzmond/GTAR', 'ozzzmond/GTAR1') -or
-      $PhaseBIssue -notmatch '^[1-9][0-9]*$') { throw 'Fill in the Phase B issue' }
   $N      = ($SrcTag -split '\.')[2]
   $G1Tag  = "v1.0.$N"
   $ProdId = '9ff3bb06-9960-498b-aece-75bc0c400188'
@@ -130,11 +126,11 @@ Set-Location -LiteralPath $env:GTAR_REPO_PATH -ErrorAction Stop
     throw 'Previous GTAR1 source SHA and PROD tag do not agree'
   }
   git -C $GtarRepo merge-base --is-ancestor $prevSha $sha; Run 'verify previous source ancestry'
-  $mig = @(git -C $GtarRepo diff --no-renames --name-status $prevSha $sha -- web/migrations); Run 'cumulative migration diff'
-  Write-Host "D1 check | $prev @ $prevSha -> $SrcTag @ $sha | target baseline $main"
-  if ($mig) { $mig | Out-Host; throw 'Migration files in the source range. V3.4 stops: run the D1 plan as a separate task, then retry.' }
-  Write-Host 'D1 gate PASS: no migration file changes in the source range'
-
+  git -C $G1Repo rev-parse --verify HEAD; Run 'verify destination checkout'
+  Push-Location -LiteralPath $G1Repo
+  try {
+    node "$GtarRepo/.github/deployment.cjs" gate $SrcTag $sha publish $ExpectedMain $ExpectedDemo; Run 'validate Phase B, schema and Workers'
+  } finally { Pop-Location }
   if (Test-Path -LiteralPath $Work) { throw 'Scratch path now exists. Preserve it and select a fresh path.' }
   New-Item -ItemType Directory -Path $Work | Out-Null
   git -C $GtarRepo worktree add --detach "$Work\src" $sha; Run 'worktree'
@@ -228,6 +224,10 @@ Set-Location -LiteralPath $env:GTAR_REPO_PATH -ErrorAction Stop
   if ($actualTree -cne $reviewedTree -or $parent -cne $main) { throw 'Commit differs from approved snapshot or parent' }
   git -C $G1Repo tag -a $G1Tag $release -m $msg; Run 'tag the exact GTAR1 commit'
   Assert-ReleaseRefs
+  Push-Location -LiteralPath $G1Repo
+  try {
+    node "$GtarRepo/.github/deployment.cjs" gate $SrcTag $sha publish $ExpectedMain $ExpectedDemo; Run 'fresh Phase B technical gates'
+  } finally { Pop-Location }
   git -C $G1Repo -c push.followTags=false -c credential.helper= -c 'credential.helper=!gh auth git-credential' push --atomic $TargetRemote "${release}:refs/heads/main" "${release}:refs/heads/demo" "refs/tags/$G1Tag"
   Run 'atomic push of GTAR1 main, demo and tag'
   $published = @(git -C $G1Repo ls-remote $TargetRemote 'refs/heads/main' 'refs/heads/demo')

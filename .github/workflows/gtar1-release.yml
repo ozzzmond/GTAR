@@ -1,0 +1,94 @@
+name: GTAR deployment V3.4
+run-name: Deployment phase ${{ inputs.phase }}
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: A deploys DEV to PROD. B declares PROD stable and publishes GTAR1.
+        type: choice
+        options: [A, B]
+        required: true
+permissions:
+  contents: read
+  issues: read
+concurrency:
+  group: gtar-deployment
+  cancel-in-progress: false
+env:
+  PHASE: ${{ inputs.phase }}
+  CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+jobs:
+  prepare:
+    if: github.repository == 'ozzzmond/GTAR' && github.ref == 'refs/heads/main' && github.actor == 'ozzzmond' && github.triggering_actor == 'ozzzmond'
+    environment: gtar-deployment
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    outputs:
+      issue: ${{ steps.controller.outputs.issue }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - id: controller
+        env:
+          MODE: prepare
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          CF_PAGES_READ_TOKEN: ${{ secrets.CF_PAGES_READ_TOKEN }}
+          WORKER_PINS: ${{ vars.WORKER_PINS }}
+        run: node .github/deployment.cjs
+  validate:
+    needs: prepare
+    if: inputs.phase == 'B'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      tree: ${{ steps.snapshot.outputs.tree }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - id: snapshot
+        env:
+          MODE: build
+          ISSUE: ${{ needs.prepare.outputs.issue }}
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/deployment.cjs
+      - name: Validate isolated public snapshot
+        working-directory: ${{ steps.snapshot.outputs.dir }}/web
+        run: |
+          npm ci
+          npm run lint
+          npm test
+          CF_PAGES=1 CF_PAGES_BRANCH=main npm run build
+          CF_PAGES=1 CF_PAGES_BRANCH=demo npm run build
+          git diff --exit-code
+  publish:
+    needs: [prepare, validate]
+    environment: gtar1-publication
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - env:
+          MODE: publish
+          ISSUE: ${{ needs.prepare.outputs.issue }}
+          VALIDATED_TREE: ${{ needs.validate.outputs.tree }}
+          GH_TOKEN: ${{ secrets.ISSUE_TOKEN }}
+          GTAR1_PUSH_TOKEN: ${{ secrets.GTAR1_PUSH_TOKEN }}
+          CF_PAGES_READ_TOKEN: ${{ secrets.CF_PAGES_READ_TOKEN }}
+          GTAR1_CF_ACCOUNT_ID: ${{ vars.GTAR1_CF_ACCOUNT_ID }}
+          GTAR1_CF_PAGES_READ_TOKEN: ${{ secrets.GTAR1_CF_PAGES_READ_TOKEN }}
+          GTAR1_WORKER_PINS: ${{ vars.GTAR1_WORKER_PINS }}
+        run: node .github/deployment.cjs

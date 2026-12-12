@@ -27,6 +27,8 @@ Set-Location -LiteralPath $env:GTAR1_REPO_PATH -ErrorAction Stop
   if ($refs['refs/heads/main'] -cne $ExpectedMain -or $refs['refs/heads/demo'] -cne $ExpectedDemo -or $refs.ContainsKey("refs/tags/$G1Tag")) {
     throw 'Remote refs are not at the approved baseline with the tag absent. Record PARTIAL and reconcile; do not push.'
   }
+  $source = Get-Content -Raw web/gtar1-release.json | ConvertFrom-Json
+  node "$env:GTAR_REPO_PATH/.github/deployment.cjs" gate $source.sourceTag $source.sourceSha publish $ExpectedMain $ExpectedDemo; Run 'fresh Phase B technical gates'
   git -c push.followTags=false -c credential.helper= -c 'credential.helper=!gh auth git-credential' push --atomic $TargetRemote "${Release}:refs/heads/main" "${Release}:refs/heads/demo" "refs/tags/$G1Tag"; Run 'atomic push'
   $after = @(git ls-remote $TargetRemote 'refs/heads/main' 'refs/heads/demo' "refs/tags/$G1Tag^{}"); Run 'read back'
   $pub = @{}

@@ -361,7 +361,7 @@ function main(argv) {
     mode: opts['--out'] ? 'WROTE_SNAPSHOT' : 'DRY_RUN', gtar1Tag: result.gtar1Tag, sourceTag: result.sourceTag, sha: result.sha,
     included: result.included.length, excluded: result.excluded.length, annotation: result.annotation,
     requiredPhaseBAuth: { owner: PHASE_B_OWNER, scope: PHASE_B_AUTH_SCOPE, sourceTag: result.sourceTag, sha: result.sha },
-    note: 'No tag, push or deploy performed. Create the GTAR1 tag manually with the annotation above after explicit Phase B owner authorization.',
+    note: 'No tag, push or deploy performed. The authorized Phase B controller publishes the validated snapshot.',
   }, null, 2))
   if (!opts['--out']) console.log('EXCLUDED:\n' + result.excluded.join('\n'))
 }
