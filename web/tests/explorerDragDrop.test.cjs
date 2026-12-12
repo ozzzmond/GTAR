@@ -35,6 +35,22 @@ test('setlists move to a folder and Unfiled; song and unknown folder targets rej
  await act(async()=>root.render(React.createElement(require('../src/components/ExplorerDragDrop.tsx').ExplorerDragDrop,{...props,setlists:[{...props.setlists[0],folderId:'folder'}]})))
  target.dataset.explorerDropFolder='';fire(source,'dragstart');fire(target,'drop');assert.deepEqual(calls[1],['folder','set',null])
 }))
+test('folders drag onto another folder or the root; self, descendants and current parent are rejected',()=>fixture(async({host,source,target,calls,fire,root,props})=>{
+ const {ExplorerDragDrop}=require('../src/components/ExplorerDragDrop.tsx')
+ const folders=[{id:'a',name:'A',parentId:null},{id:'b',name:'B',parentId:'a'},{id:'c',name:'C',parentId:null}]
+ const moves=[]
+ await act(async()=>root.render(React.createElement(ExplorerDragDrop,{...props,folders,onFolderMove:(...args)=>{moves.push(args);return true}})))
+ source.removeAttribute('data-explorer-drag-songs');source.dataset.explorerDragFolder='b'
+ target.removeAttribute('data-explorer-drop-tag')
+ const drop=id=>{target.dataset.explorerDropFolder=id;fire(source,'dragstart');const over=fire(target,'dragover');fire(target,'drop');return over.defaultPrevented}
+ assert.equal(drop('a'),false)
+ assert.equal(drop('b'),false)
+ assert.equal(drop('missing'),false)
+ assert.deepEqual(moves,[])
+ assert.equal(drop('c'),true);assert.deepEqual(moves,[['b','c']])
+ assert.equal(drop(''),true);assert.deepEqual(moves[1],['b',null])
+ source.dataset.explorerDragFolder='a';assert.equal(drop('b'),false);assert.equal(moves.length,2)
+}))
 test('cancelled or invalid drops change nothing and clear feedback',()=>fixture(async({source,target,calls,fire})=>{
  fire(source,'dragstart');fire(target,'dragover');fire(source,'dragend');fire(target,'drop');assert.deepEqual(calls,[]);assert.equal(target.dataset.explorerDropActive,undefined)
  fire(source,'dragstart');document.dispatchEvent(new window.KeyboardEvent('keydown',{key:'Escape'}));fire(target,'drop');assert.deepEqual(calls,[])

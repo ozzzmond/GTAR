@@ -32,13 +32,13 @@ export function ExplorerFolderTree({ folders, setlists, selectedId, onSelect, on
         className={button} onClick={() => setCollapsed(old => { const next = new Set(old); if (next.has(folder.id)) next.delete(folder.id); else next.add(folder.id); return next })}>
         {collapsed.has(folder.id) ? <ChevronRight className="h-3 w-3 max-sm:size-5" /> : <ChevronDown className="h-3 w-3 max-sm:size-5" />}
       </button>
-      <button type="button" data-explorer-drop-folder={folder.id} title={onSave ? 'Double-click or press F2 to rename' : undefined}
+      <button type="button" data-explorer-drop-folder={folder.id} data-explorer-drag-folder={onSave ? folder.id : undefined} draggable={onSave ? true : undefined}
         onDoubleClick={() => { if (onSave) edit(folder) }} onKeyDown={event => { if (onSave && event.key === 'F2') { event.preventDefault(); edit(folder) } }} aria-current={selectedId === folder.id ? 'page' : undefined} onClick={() => onSelect(folder.id)}
         className={`flex min-h-[42px] h-[42px] min-w-0 flex-1 items-center gap-2 rounded-xl sm:rounded-lg px-1 max-sm:px-2 max-sm:h-(--control-h) max-sm:min-h-(--control-h) text-left ${selectedId === folder.id ? 'bg-app-action text-app-on-action' : 'text-app-text hover:bg-app-surface'}`}>
         <Folder className="h-4 w-4 shrink-0" /><span className="truncate">{folder.name}</span>
         <span className="ml-auto max-sm:shrink-0 max-sm:rounded-full max-sm:border max-sm:border-current max-sm:px-2 max-sm:py-1 max-sm:text-xs max-sm:leading-none">{setlists.filter(list => !list.isDeleted && list.folderId === folder.id).length}</span>
       </button>
-      {onSave && <button type="button" className={button} aria-label={`Folder actions for ${folder.name}`} title="Rename, add subfolder or delete" onClick={() => edit(folder)}><MoreHorizontal className="h-4 w-4 max-sm:size-5" aria-hidden="true" /></button>}
+      {onSave && <button type="button" className={button} aria-label={`Folder actions for ${folder.name}`} onClick={() => edit(folder)}><MoreHorizontal className="h-4 w-4 max-sm:size-5" aria-hidden="true" /></button>}
     </div>
     {!collapsed.has(folder.id) && children.length > 0 && (
       <div className={`ml-3 border-l border-app-border pl-1 max-sm:ml-0 ${depth < 3 ? 'max-sm:pl-2' : 'max-sm:border-l-0 max-sm:pl-0'}`}>
