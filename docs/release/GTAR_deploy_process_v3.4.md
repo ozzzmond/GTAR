@@ -36,6 +36,45 @@ Pins alone cannot establish end-to-end behavior. Retain exact run links for
 feature parity including Band Sync, Cloud Backup and Stage Cast 2. Demo must
 remain isolated from production services. Never log credentials.
 
+## Standalone infrastructure preflight
+
+After owner review, install the workflow, preflight script and matching
+release_checks.cjs together on canonical main through a separately authorized
+bootstrap. A dev merge alone cannot activate it. Preserve the live identity,
+avoid building an untagged controller commit and reconcile main into dev with
+a merge commit. Keep the environment policies above. Confirm all three exist
+and are restricted to main before running. Do not remove restrictions to
+obtain a result.
+
+The owner can then run the following from an authenticated shell.
+
+```sh
+gh workflow run infrastructure-preflight.yml --repo ozzzmond/GTAR --ref main
+```
+
+No inputs, release issue, candidate or new tag are needed. The workflow
+checks environment visibility before selecting existing environments and
+uses deployment-free jobs with the same secret boundaries. Check the Actions
+summaries for all three jobs. A missing environment, denied inventory read
+or blocked job leaves its infrastructure unverified. PASS covers only the
+listed observation. FAIL indicates a rejected or unsuccessful check and
+fails the job. UNVERIFIED means a prerequisite was unavailable or a write
+would be required. Skipped or missing results never count as evidence.
+
+GitHub checks cover authenticated ref reads, owner identity for RELEASE_TOKEN,
+selected issue, PR and Actions reads, active workflows, controller loading,
+runtime contracts, main ancestry in dev and GTAR1 demo ancestry in main.
+Use the trusted GTAR main checkout as the reference for both accounts'
+migration inventories, schemas and Worker pins. GTAR1 database IDs come
+from its own pinned main configuration. D1 requests contain only the two
+fixed SELECTs used by the release gates. Automatic builds disabled will
+fail that check while independent database and Worker probes continue.
+
+This snapshot cannot prove token write scopes, future branch or tag rule
+decisions, dispatch, publication, app behavior, live release identity or
+compatibility with a future candidate. It changes no settings and does
+not replace phase gates. Never run gtar1-release.yml as a preflight.
+
 ## Phase A · Deploy DEV to PROD
 
 Run once on the owner's instruction from authenticated GitHub or the cloud CLI.
