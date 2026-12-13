@@ -1,4 +1,5 @@
 name: Build GTAR Web Preview
+run-name: Preview ${{ inputs.tag || github.ref_name }}
 
 on:
   push:

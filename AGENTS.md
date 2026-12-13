@@ -36,6 +36,19 @@ audit-fix Git restrictions and verification section apply only to audit-fix work
   an authorized PR stay in the PR flow; they do not authorize a tag or deployment.
 - If the directive does not clearly select a flow, ask before proceeding.
 
+## Authorized deployment exception
+- Only the owner’s “Deploy DEV to PROD” (Phase A) or “Stable na” (Phase B)
+  authorizes the corresponding deployment. Dispatch `gtar1-release.yml` on
+  canonical `main` using the owner's authenticated identity. Follow the
+  [V3.4 runbook](docs/release/GTAR_deploy_process_v3.4.md).
+- The trigger covers issue creation/resume, deployment-only metadata PRs,
+  green CI, Ready for Review, squash and merge, phase-specific tags, dispatch,
+  publication, verification and issue closure on success. Do not ask again.
+  Leave failed or partial phases open. Never bypass checks or protections.
+  Migrations, infrastructure changes, rollback and cleanup require separate scope.
+- This exception never covers implementation PRs, including release tooling.
+  Ordinary PRs retain owner QA, Ready for Review and merge control.
+
 ## Implementation PR flow
 - Agents implement, validate locally, push the branch, and open the PR as
   DRAFT targeting dev. The PR stays draft so QA can happen and adjustments
