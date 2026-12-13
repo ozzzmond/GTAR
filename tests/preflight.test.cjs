@@ -123,20 +123,30 @@ test('standalone controller inspection has no dependency on a tag, candidate or 
   assert(api.every(([url, method]) => !method && !/tags|dispatches|issues\/\d/.test(url)))
 })
 
-test('shared Worker validator checks active version, settings and Pages service independently of D1', async () => {
+for (const target of [false, true]) test('Band Sync production settings, service and pin for ' + (target ? 'GTAR1' : 'GTAR'), async () => {
   const { checkWorker } = require('../.github/release_checks.cjs')
-  const config = JSON.parse(git('show', source + ':web/wrangler.band-sync-prod.jsonc'))
+  const suffix = target ? 'gtar1-prod' : 'prod'
+  const config = JSON.parse(git('show', source + ':web/wrangler.band-sync-' + suffix + '.jsonc'))
   const pins = { [config.name]: 'pinned' }
   const service = { service: config.name }
-  const project = { deployment_configs: { production: { services: { BANDSYNC_WORKER: service } } } }
+  const project = { deployment_configs: { production: { services: { BANDSYNC_WORKER: service } }, preview: {} } }
+  const mode = { name: 'BANDSYNC_MODE', text: 'reviewed-v1' }
+  const expected = target ? 'https://gtar1.pages.dev' : 'https://gtar-web.pages.dev'
+  const origin = { name: 'BANDSYNC_ORIGIN', text: expected }
   const settings = { bindings: [
-    ...Object.entries(config.vars).map(([name, text]) => ({ name, text })),
+    mode, origin,
     ...config.durable_objects.bindings.map((b) => ({ ...b, namespace_id: 'fixture' })),
   ] }
   const read = async (path) => path.endsWith('/settings') ? settings :
     { deployments: [{ versions: [{ percentage: 100, version_id: 'pinned' }] }] }
-  const verify = () => checkWorker(read, false, source, project, pins, 'band-sync', 'BANDSYNC_WORKER')
+  const verify = () => checkWorker(read, target, source, project, pins, 'band-sync', 'BANDSYNC_WORKER')
   await verify()
+  mode.text = 'disabled'
+  await assert.rejects(verify, /BANDSYNC_MODE/)
+  mode.text = 'reviewed-v1'
+  origin.text = target ? 'https://gtar-web.pages.dev' : 'https://gtar1.pages.dev'
+  await assert.rejects(verify, /BANDSYNC_ORIGIN/)
+  origin.text = expected
   service.service = 'wrong'
   await assert.rejects(verify)
   service.service = config.name
