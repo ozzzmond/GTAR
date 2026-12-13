@@ -120,7 +120,15 @@ async function checkWorker(read, target, source, project, pins, kind, binding) {
     git('show', source + ':web/wrangler.' + kind + '-' + (target ? 'gtar1-' : '') + 'prod.jsonc'),
   )
   assert.equal(config.name, worker)
-  for (const [key, value] of Object.entries(config.vars)) {
+  // Band Sync ships disabled in Wrangler. Production uses reviewed runtime overrides (#651, #669).
+  const vars = config.vars
+  if (kind === 'band-sync') {
+    assert.equal(vars.BANDSYNC_MODE, 'disabled')
+    assert.equal(vars.BANDSYNC_ORIGIN, undefined)
+    vars.BANDSYNC_MODE = 'reviewed-v1'
+    vars.BANDSYNC_ORIGIN = target ? 'https://gtar1.pages.dev' : 'https://gtar-web.pages.dev'
+  }
+  for (const [key, value] of Object.entries(vars)) {
     assert(
       settings.bindings.some((b) => b.name === key && b.text === value),
       'Worker mode/origin mismatch: ' + key,
