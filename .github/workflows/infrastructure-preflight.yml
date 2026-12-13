@@ -1,0 +1,62 @@
+name: V3.4 infrastructure preflight
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  # Referencing a nonexistent environment can create it. Check before binding jobs.
+  environments:
+    if: github.repository == 'ozzzmond/GTAR' && github.ref == 'refs/heads/main' && github.actor == 'ozzzmond' && github.triggering_actor == 'ozzzmond'
+    runs-on: ubuntu-latest
+    outputs:
+      available: ${{ steps.inventory.outputs.available }}
+    steps:
+      - id: inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          available='[]'
+          for name in gtar-deployment gtar-production gtar1-publication; do
+            if gh api "repos/ozzzmond/GTAR/environments/$name" --silent 2>/dev/null; then
+              available=$(jq -c --arg name "$name" '. + [$name]' <<< "$available")
+              echo "PASS $name exists" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "FAIL $name missing or inaccessible" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          done
+          echo "available=$available" >> "$GITHUB_OUTPUT"
+          test "$(jq length <<< "$available")" = 3
+  inspect:
+    needs: environments
+    if: always() && !cancelled() && needs.environments.outputs.available != '' && needs.environments.outputs.available != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        environment: ${{ fromJSON(needs.environments.outputs.available) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: ${{ matrix.environment }}
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - run: node .github/preflight.cjs "$PREFLIGHT_ENVIRONMENT"
+        env:
+          PREFLIGHT_ENVIRONMENT: ${{ matrix.environment }}
+          RELEASE_TOKEN: ${{ matrix.environment == 'gtar-deployment' && secrets.RELEASE_TOKEN || '' }}
+          CF_ACCOUNT_ID: ${{ vars.CF_ACCOUNT_ID }}
+          CF_PAGES_READ_TOKEN: ${{ matrix.environment == 'gtar-deployment' && secrets.CF_PAGES_READ_TOKEN || '' }}
+          WORKER_PINS: ${{ vars.WORKER_PINS }}
+          PROD_PUSH_TOKEN: ${{ matrix.environment == 'gtar-production' && secrets.PROD_PUSH_TOKEN || '' }}
+          ISSUE_TOKEN: ${{ matrix.environment == 'gtar1-publication' && secrets.ISSUE_TOKEN || '' }}
+          GTAR1_PUSH_TOKEN: ${{ matrix.environment == 'gtar1-publication' && secrets.GTAR1_PUSH_TOKEN || '' }}
+          GTAR1_CF_ACCOUNT_ID: ${{ vars.GTAR1_CF_ACCOUNT_ID }}
+          GTAR1_CF_PAGES_READ_TOKEN: ${{ matrix.environment == 'gtar1-publication' && secrets.GTAR1_CF_PAGES_READ_TOKEN || '' }}
+          GTAR1_WORKER_PINS: ${{ vars.GTAR1_WORKER_PINS }}
