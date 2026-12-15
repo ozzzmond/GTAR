@@ -108,6 +108,21 @@ test('#689 dialog: create code, Back up now (encrypted, no file), restore hands 
     assert.match(byTestId('cloud-backup-feedback').textContent, /Backed up to the cloud: 1 songs, 0 setlists, 0 in trash/)
     assert.deepEqual(created, [], 'no file download on the device')
     assert.equal(objects.size, 2, 'one history object and the latest copy')
+
+    // #794 read-only status check: matches right after a backup, differs after an edit, writes nothing.
+    assert.match(byTestId('cloud-backup-check-hint').textContent, /Not checked yet/)
+    const putsBefore = requests.filter(r => r.startsWith('PUT')).length
+    await act(async () => byTestId('cloud-backup-check-status').click())
+    await settle()
+    assert.equal(byTestId('cloud-backup-check-result').dataset.state, 'MATCHED')
+    assert.equal(requests.filter(r => r.startsWith('PUT')).length, putsBefore, 'checking uploads nothing')
+    persistLibrary({ songs: [{ id: 'song-1', title: 'Cloud Song', artist: 'A', rawContent: '[A]Edited words', isDeleted: false }], setlists: [] })
+    await act(async () => { window.dispatchEvent(new window.Event('focus')) })
+    assert.match(byTestId('cloud-backup-check-hint').textContent, /changed since the last check/)
+    await act(async () => byTestId('cloud-backup-check-status').click())
+    await settle()
+    assert.equal(byTestId('cloud-backup-check-result').dataset.state, 'DIFFERENT')
+    persistLibrary({ songs: [{ id: 'song-1', title: 'Cloud Song', artist: 'A', rawContent: '[G]Secret words', isDeleted: false }], setlists: [] })
     for (const o of objects.values()) assert.ok(!Buffer.from(o.data).toString('utf8').includes('Secret words'), 'ciphertext only')
     assert.equal(document.querySelectorAll('[data-testid="cloud-backup-restore"]').length, 1)
 
