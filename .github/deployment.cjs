@@ -9,7 +9,9 @@ const owner = 'ozzzmond'
 const run = url + '/actions/runs/' + process.env.GITHUB_RUN_ID
 const gh = (...args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 << 20 }).trim()
 function api(path, data, method = 'POST') {
-  const args = ['api', 'repos/' + repo + '/' + path, '-H', 'X-GitHub-Api-Version: 2026-03-10']
+  // 2026-03-10 omits merge_commit_sha from PR detail and list responses.
+  const version = !data && path.startsWith('pulls') ? '2022-11-28' : '2026-03-10'
+  const args = ['api', 'repos/' + repo + '/' + path, '-H', 'X-GitHub-Api-Version: ' + version]
   if (data) args.push('-X', method, '--input', '-')
   return JSON.parse(execFileSync('gh', args, { input: JSON.stringify(data), encoding: 'utf8' }))
 }
