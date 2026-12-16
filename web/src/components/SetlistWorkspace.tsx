@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, ArrowDown, ArrowUp, ChevronRight, ClipboardCheck, Download, ListMusic, Music, PanelRight, Pencil, Play, Search, Share2, StickyNote, Trash2, X } from 'lucide-react'
 import type { ActiveSongState, SetlistFolder, WebSetlist } from '../types/gtar'
 import { resolveSetlistExportScope, resolveSetlistSongIndexed, songIdIndex } from '../utils/setlistSongs'
@@ -10,6 +10,7 @@ import { SetlistsHelp } from './menuHelp'
 import { MultiSongSetlistPicker } from './MultiSongSetlistPicker'
 import { SwipeableActionCard } from './SwipeableActionCard'
 import { WorkspacePreviewPane } from './WorkspacePreviewPane'
+import { useHoldDragReorder } from '../utils/useHoldDragReorder'
 import { useIsDesktop, readWorkspaceWidth, rememberWorkspaceWidth, clampWorkspaceWidth } from '../utils/workspacePreview'
 
 /**
@@ -46,6 +47,7 @@ export interface SetlistWorkspaceProps {
   onSetEntryNote?: (setlistId: string | number, entryId: string, text: string) => boolean
   onNewSetlist?: () => void
   onMoveSong?: (setlistId: string | number, index: number, direction: 'up' | 'down') => boolean
+  onMoveSongTo?: (setlistId: string | number, from: number, to: number) => boolean
   onRemoveSong?: (setlistId: string | number, index: number) => boolean
   /** One guarded add of every song id, in order. */
   onAddSongs?: (setlistId: string | number, songIds: Array<string | number>) => boolean | Promise<boolean>
@@ -110,6 +112,7 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
   onRequestTrashSetlist,
   onNewSetlist,
   onMoveSong,
+  onMoveSongTo,
   onRemoveSong,
   onAddSongs,
   shortcutsBlocked = false,
@@ -267,6 +270,11 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
     })
   }, [openSetlist, songs, songIndex])
   const firstPlayable = entries.findIndex(entry => entry.libraryIndex !== null)
+  const dragSetlistId = openSetlist?.id
+  const handleDragReorder = useCallback((from: number, to: number) => {
+    if (dragSetlistId !== undefined) onMoveSongTo?.(dragSetlistId, from, to)
+  }, [dragSetlistId, onMoveSongTo])
+  const drag = useHoldDragReorder({ count: entries.length, onReorder: handleDragReorder, enabled: Boolean(onMoveSongTo) })
 
   const crumbButton = 'min-h-[42px] h-[42px] flex items-center px-1 rounded-md text-app-muted hover:text-app-link font-medium transition-colors cursor-pointer'
   const crumbCurrent = 'ui-primary-text text-app-heading font-semibold truncate'
@@ -504,9 +512,13 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
                 return (
                   <div
                     key={targetSetlist.songs[idx].entryId ?? `${targetSetlist.id}_${idx}`}
+                    ref={drag.setRowRef(idx)}
                     data-testid={`workspace-entry-${idx}`}
+                    data-dragging={drag.draggingIndex === idx ? 'true' : undefined}
                     aria-disabled={unavailable ? 'true' : undefined}
-                    onClick={open}
+                    onPointerDown={e => drag.onPointerDown(idx, e)}
+                    style={drag.rowStyle(idx)}
+                    onClick={() => { if (!drag.wasJustDragged()) open() }}
                     className={`ui-song-card group py-1.5 px-2.5 sm:p-3 rounded-xl bg-app-song border border-app-border transition-all shadow-sm ${
                       unavailable ? 'opacity-60 cursor-not-allowed' : 'hover:brightness-95 cursor-pointer'
                     }`}
