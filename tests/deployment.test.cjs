@@ -184,3 +184,96 @@ test('offline Phase B dispatch creates one linked issue, then resumes the same t
   assert.equal(pending.length, 1)
   assert.deepEqual(writes, ['issue=43\n'])
 })
+// Drives the real bump() against in-memory GitHub boundaries; no network, no sleeping.
+function bumpHarness({ merged, responseSha, reads, headParent = dev }) {
+  const source = fs.readFileSync(__dirname + '/../.github/deployment.cjs', 'utf8')
+  const tree = 'c'.repeat(40),
+    head = 'd'.repeat(40),
+    squash = 'e'.repeat(40),
+    base = dev,
+    calls = []
+  const to = plan.checkpoint.slice(1)
+  let reads_ = 0,
+    didMerge = false
+  const pull = (extra) => ({
+    number: 804,
+    user,
+    state: 'open',
+    draft: false,
+    merged: false,
+    mergeable_state: 'clean',
+    html_url: 'pr804',
+    body: 'https://github.com/ozzzmond/GTAR/issues/42',
+    head: { sha: head, ref: 'chore/issue-42-dev-bump', repo: { full_name: 'ozzzmond/GTAR' } },
+    base: { ref: 'dev' },
+    ...extra,
+  })
+  function execFileSync(command, args, options = {}) {
+    if (command === 'git') return args[1].includes('package-lock') ? plan.baseline + plan.baseline : plan.baseline
+    const path = args.find((a) => a.startsWith('repos/')).slice('repos/ozzzmond/GTAR/'.length)
+    calls.push(path)
+    if (path.startsWith('pulls?state=all')) return JSON.stringify([{ number: 804 }])
+    if (path === 'git/trees') return JSON.stringify({ sha: tree })
+    if (path === 'git/commits/' + base) return JSON.stringify({ tree: { sha: 'f'.repeat(40) } })
+    if (path === 'git/commits/' + head) return JSON.stringify({ tree: { sha: tree }, parents: [{ sha: headParent }] })
+    if (path === 'git/commits/' + squash) return JSON.stringify({ tree: { sha: tree }, parents: [{ sha: base }] })
+    if (path === 'pulls/804') {
+      if (merged) return JSON.stringify(pull({ state: 'closed', merged: true, merge_commit_sha: squash }))
+      if (!didMerge) return JSON.stringify(pull())
+      const r = reads[Math.min(reads_++, reads.length - 1)]
+      return JSON.stringify(pull({ state: 'closed', ...r }))
+    }
+    if (path === 'pulls/804/merge') {
+      assert(!merged, 'merge replayed')
+      didMerge = true
+      return JSON.stringify({ merged: true, sha: responseSha })
+    }
+    if (path.startsWith('issues?state=open')) return JSON.stringify([[issue]])
+    if (path.startsWith('git/ref/heads/')) return JSON.stringify({ object: { sha: path.endsWith('main') ? main : base } })
+    if (path.startsWith('actions/runs?')) {
+      const s = /head_sha=(\w+)&event=(\w+)/.exec(path)
+      return JSON.stringify({
+        workflow_runs: ['validate', 'codeql'].map((n) => ({
+          path: '.github/workflows/' + n + '.yml',
+          head_sha: s[1],
+          event: s[2],
+          status: 'completed',
+          conclusion: 'success',
+        })),
+      })
+    }
+    throw Error('Unexpected call ' + path)
+  }
+  const mock = (id) => {
+    if (id === 'node:child_process') return { execFileSync }
+    if (id === 'node:timers/promises') return { setTimeout: async () => {} }
+    if (id === './gtar1.cjs') return {}
+    if (id === './release_checks.cjs') return { sha: require('../.github/release_checks.cjs').sha, git() {} }
+    return require(id)
+  }
+  const bump = new Function('require', 'module', source + '\nreturn bump')(mock, {})
+  return { run: () => bump(plan, 42, base, plan.baseline, to, 'bump'), squash, calls }
+}
+test('bump uses merge response SHA when the post-merge PR read is stale', async () => {
+  const squash = 'e'.repeat(40)
+  const h = bumpHarness({
+    responseSha: squash,
+    reads: [{ merged: false, merge_commit_sha: null }, { merged: true, merge_commit_sha: null }, { merged: true, merge_commit_sha: squash }],
+  })
+  assert.equal((await h.run()).merged, squash)
+})
+test('bump fails closed on missing or conflicting merge SHA evidence', async () => {
+  const other = '1'.repeat(40)
+  await assert.rejects(
+    bumpHarness({ responseSha: 'e'.repeat(40), reads: [{ merged: true, merge_commit_sha: other }] }).run(),
+    /Merge SHA mismatch/,
+  )
+  await assert.rejects(bumpHarness({ responseSha: undefined, reads: [{ merged: true, merge_commit_sha: 'e'.repeat(40) }] }).run())
+  await assert.rejects(bumpHarness({ responseSha: 'e'.repeat(40), reads: [{ merged: true, merge_commit_sha: null }] }).run(), /Timed out/)
+})
+test('bump re-entry on an already merged PR recognizes the squash commit without replaying the merge', async () => {
+  const h = bumpHarness({ merged: true })
+  assert.equal((await h.run()).merged, h.squash)
+  assert(!h.calls.includes('pulls/804/merge'))
+  await assert.rejects(bumpHarness({ merged: true, headParent: main }).run())
+})
