@@ -511,8 +511,8 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
                       unavailable ? 'opacity-60 cursor-not-allowed' : 'hover:brightness-95 cursor-pointer'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-2 sm:gap-3">
-                    <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1.5 sm:gap-x-3">
+                    <div className="flex items-center gap-2.5 min-w-0 flex-1 basis-[14rem]">
                       <span className="w-5 sm:w-6 shrink-0 text-center text-xs font-mono font-bold text-app-muted group-hover:text-app-link">
                         {idx + 1}
                       </span>
@@ -538,7 +538,7 @@ export const SetlistWorkspace: React.FC<SetlistWorkspaceProps> = ({
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+                    <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 ml-auto">
                       {onSetEntryNote && (
                         <button
                           type="button"
