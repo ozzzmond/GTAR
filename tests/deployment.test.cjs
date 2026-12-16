@@ -185,7 +185,15 @@ test('offline Phase B dispatch creates one linked issue, then resumes the same t
   assert.deepEqual(writes, ['issue=43\n'])
 })
 // Drives the real bump() against in-memory GitHub boundaries; no network, no sleeping.
-function bumpHarness({ merged, responseSha, reads, headParent = dev }) {
+function bumpHarness({
+  merged,
+  responseSha,
+  reads,
+  headParent = dev,
+  squashParent = dev,
+  squashTree,
+  evidence = 'e'.repeat(40),
+}) {
   const source = fs.readFileSync(__dirname + '/../.github/deployment.cjs', 'utf8')
   const tree = 'c'.repeat(40),
     head = 'd'.repeat(40),
@@ -194,7 +202,8 @@ function bumpHarness({ merged, responseSha, reads, headParent = dev }) {
     calls = []
   const to = plan.checkpoint.slice(1)
   let reads_ = 0,
-    didMerge = false
+    didMerge = false,
+    promoting = false
   const pull = (extra) => ({
     number: 804,
     user,
@@ -212,16 +221,27 @@ function bumpHarness({ merged, responseSha, reads, headParent = dev }) {
     if (command === 'git') return args[1].includes('package-lock') ? plan.baseline + plan.baseline : plan.baseline
     const path = args.find((a) => a.startsWith('repos/')).slice('repos/ozzzmond/GTAR/'.length)
     calls.push(path)
+    const version = args[args.indexOf('-H') + 1]
+    function prEvidence(fields) {
+      if (version === 'X-GitHub-Api-Version: 2026-03-10') delete fields.merge_commit_sha
+      else assert.equal(version, 'X-GitHub-Api-Version: 2022-11-28')
+      return fields
+    }
+    if (path.startsWith('pulls?state=closed')) {
+      return JSON.stringify([prEvidence({ merged_at: '2026-05-01T00:00:00Z', merge_commit_sha: evidence })])
+    }
     if (path.startsWith('pulls?state=all')) return JSON.stringify([{ number: 804 }])
     if (path === 'git/trees') return JSON.stringify({ sha: tree })
     if (path === 'git/commits/' + base) return JSON.stringify({ tree: { sha: 'f'.repeat(40) } })
     if (path === 'git/commits/' + head) return JSON.stringify({ tree: { sha: tree }, parents: [{ sha: headParent }] })
-    if (path === 'git/commits/' + squash) return JSON.stringify({ tree: { sha: tree }, parents: [{ sha: base }] })
+    if (path === 'git/commits/' + squash)
+      return JSON.stringify({ tree: { sha: squashTree ?? tree }, parents: [{ sha: squashParent }] })
     if (path === 'pulls/804') {
-      if (merged) return JSON.stringify(pull({ state: 'closed', merged: true, merge_commit_sha: squash }))
+      if (merged)
+        return JSON.stringify(prEvidence(pull({ state: 'closed', merged: true, merge_commit_sha: evidence })))
       if (!didMerge) return JSON.stringify(pull())
       const r = reads[Math.min(reads_++, reads.length - 1)]
-      return JSON.stringify(pull({ state: 'closed', ...r }))
+      return JSON.stringify(prEvidence(pull({ state: 'closed', ...r })))
     }
     if (path === 'pulls/804/merge') {
       assert(!merged, 'merge replayed')
@@ -229,7 +249,7 @@ function bumpHarness({ merged, responseSha, reads, headParent = dev }) {
       return JSON.stringify({ merged: true, sha: responseSha })
     }
     if (path.startsWith('issues?state=open')) return JSON.stringify([[issue]])
-    if (path.startsWith('git/ref/heads/')) return JSON.stringify({ object: { sha: path.endsWith('main') ? main : base } })
+    if (path.startsWith('git/ref/heads/')) return JSON.stringify({ object: { sha: path.endsWith('main') ? main : promoting ? squash : base } })
     if (path.startsWith('actions/runs?')) {
       const s = /head_sha=(\w+)&event=(\w+)/.exec(path)
       return JSON.stringify({
@@ -248,12 +268,34 @@ function bumpHarness({ merged, responseSha, reads, headParent = dev }) {
     if (id === 'node:child_process') return { execFileSync }
     if (id === 'node:timers/promises') return { setTimeout: async () => {} }
     if (id === './gtar1.cjs') return {}
-    if (id === './release_checks.cjs') return { sha: require('../.github/release_checks.cjs').sha, git() {} }
+    if (id === './release_checks.cjs')
+      return {
+        sha: require('../.github/release_checks.cjs').sha,
+        git() {},
+        readiness(...args) {
+          assert.deepEqual(args, [false, main, squash])
+          calls.push('readiness')
+        },
+      }
     return require(id)
   }
-  const bump = new Function('require', 'module', source + '\nreturn bump')(mock, {})
-  return { run: () => bump(plan, 42, base, plan.baseline, to, 'bump'), squash, calls }
+  const { bump, gate } = new Function('require', 'module', source + '\nreturn { bump, gate }')(mock, {})
+  return {
+    run: () => bump(plan, 42, base, plan.baseline, to, 'bump'),
+    promote() {
+      promoting = true
+      return gate(plan.checkpoint, squash, 'promote')
+    },
+    squash,
+    calls,
+  }
 }
+test('normal squash confirms the response against PR detail and checks push CI', async () => {
+  const squash = 'e'.repeat(40)
+  const h = bumpHarness({ responseSha: squash, reads: [{ merged: true, merge_commit_sha: squash }] })
+  assert.equal((await h.run()).merged, squash)
+  assert(h.calls.some((path) => path.startsWith('actions/runs?head_sha=' + squash + '&event=push')))
+})
 test('bump uses merge response SHA when the post-merge PR read is stale', async () => {
   const squash = 'e'.repeat(40)
   const h = bumpHarness({
@@ -276,4 +318,22 @@ test('bump re-entry on an already merged PR recognizes the squash commit without
   assert.equal((await h.run()).merged, h.squash)
   assert(!h.calls.includes('pulls/804/merge'))
   await assert.rejects(bumpHarness({ merged: true, headParent: main }).run())
+})
+
+test('recovery rejects absent or malformed PR evidence and incorrect squash parent or tree', async () => {
+  await assert.rejects(bumpHarness({ merged: true, evidence: null }).run(), /Timed out/)
+  for (const invalid of [{ evidence: 'bad' }, { squashParent: main }, { squashTree: main }]) {
+    await assert.rejects(bumpHarness({ merged: true, ...invalid }).run(), { code: 'ERR_ASSERTION' })
+  }
+})
+test('promotion requires the closed PR merge SHA to match the checkpoint before push CI and readiness', async () => {
+  const h = bumpHarness({})
+  await h.promote()
+  assert(h.calls.some((path) => path.startsWith('actions/runs?head_sha=' + h.squash + '&event=push')))
+  assert(h.calls.includes('readiness'))
+  for (const evidence of [null, 'bad', dev]) {
+    const invalid = bumpHarness({ evidence })
+    await assert.rejects(invalid.promote(), { code: 'ERR_ASSERTION' })
+    assert(!invalid.calls.includes('readiness'))
+  }
 })
