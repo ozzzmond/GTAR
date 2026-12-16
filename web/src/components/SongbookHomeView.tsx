@@ -72,6 +72,7 @@ interface SongbookHomeViewProps {
   onRequestTrashSetlist?: (id: string | number) => void
   onDeleteSetlist?: (setlistId: string | number) => boolean
   onMoveSong?: (setlistId: string | number, index: number, direction: 'up' | 'down') => boolean
+  onMoveSongTo?: (setlistId: string | number, from: number, to: number) => boolean
   onRemoveSong?: (setlistId: string | number, index: number) => boolean
   onAddSongs?: (setlistId: string | number, songIds: Array<string | number>) => boolean | Promise<boolean>
   onSetlistFolderChange?: (id: string | number, folderId: string | null) => boolean
@@ -135,6 +136,7 @@ export const SongbookHomeView: React.FC<SongbookHomeViewProps> = ({
   onSetEntryNote,
   onDeleteSetlist,
   onMoveSong,
+  onMoveSongTo,
   onRemoveSong,
   onAddSongs,
   onSetlistFolderChange,
@@ -1233,6 +1235,7 @@ export const SongbookHomeView: React.FC<SongbookHomeViewProps> = ({
             onSetEntryNote={onSetEntryNote}
             onDeleteSetlist={onDeleteSetlist}
             onMoveSong={onMoveSong}
+            onMoveSongTo={onMoveSongTo}
             onRemoveSong={onRemoveSong}
             onAddSongs={onAddSongs}
             shortcutsBlocked={shortcutsBlocked}

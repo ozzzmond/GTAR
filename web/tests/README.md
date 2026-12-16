@@ -325,6 +325,7 @@ New or renamed tests await a human choice of primary category.
 - [sectionTagSuggest740.test.cjs](sectionTagSuggest740.test.cjs)
 - [sectionTagSuggestUi740.test.cjs](sectionTagSuggestUi740.test.cjs)
 - [setlistAutoFollow.test.cjs](setlistAutoFollow.test.cjs)
+- [setlistDragReorder799.test.cjs](setlistDragReorder799.test.cjs)
 - [setlistExportSongs646.test.cjs](setlistExportSongs646.test.cjs)
 - [setlistImportQrScan595.test.cjs](setlistImportQrScan595.test.cjs)
 - [setlistIntegratedOptionsRevamp579.test.cjs](setlistIntegratedOptionsRevamp579.test.cjs)

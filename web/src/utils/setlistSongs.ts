@@ -232,3 +232,29 @@ export function repointSetlists(setlists: WebSetlist[], repoint: Record<string, 
     return { ...list, songs }
   })
 }
+
+/** Returns a copy of `items` with the entry at `from` moved to `to`; null when either index is out of range or equal. */
+export function moveListItem<T>(items: readonly T[], from: number, to: number): T[] | null {
+  if (from === to || from < 0 || to < 0 || from >= items.length || to >= items.length) return null
+  const next = [...items]
+  const [moved] = next.splice(from, 1)
+  next.splice(to, 0, moved)
+  return next
+}
+
+/** Where a previously tracked position ends up after the entry at `from` moves to `to`. */
+export function indexAfterMove(index: number, from: number, to: number): number {
+  if (index === from) return to
+  if (from < to && index > from && index <= to) return index - 1
+  if (from > to && index >= to && index < from) return index + 1
+  return index
+}
+
+/** Target index for a dragged row: how many other rows have a midpoint above the pointer. */
+export function dropIndexFromMidpoints(midpoints: readonly number[], from: number, pointerY: number): number {
+  let target = 0
+  for (let i = 0; i < midpoints.length; i++) {
+    if (i !== from && midpoints[i] < pointerY) target++
+  }
+  return target
+}

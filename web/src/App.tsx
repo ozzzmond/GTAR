@@ -52,7 +52,7 @@ import {
   loadThemeModeAssignments,
   isLightTheme,
 } from './utils/backupSettings'
-import { formatDefaultSetlistName, setSongMembership, resolveSetlistSong, partitionSongs, transitionSongLibrary, type SongLifecycleOperation } from './utils/setlistSongs'
+import { formatDefaultSetlistName, moveListItem, indexAfterMove, setSongMembership, resolveSetlistSong, partitionSongs, transitionSongLibrary, type SongLifecycleOperation } from './utils/setlistSongs'
 import {
   readStageSession,
   saveStageSession,
@@ -1023,20 +1023,21 @@ function LibraryApp() {
     }
     return true
   }
-  const handleManagerMove = (setlistId: string | number, index: number, direction: 'up' | 'down') => {
+  const handleManagerMoveTo = (setlistId: string | number, from: number, to: number) => {
     const target = managedSetlist(setlistId)
-    const to = direction === 'up' ? index - 1 : index + 1
-    if (!target || index < 0 || index >= target.songs.length || to < 0 || to >= target.songs.length) return false
-    const reordered = [...target.songs]
-    const [moved] = reordered.splice(index, 1)
-    reordered.splice(to, 0, moved)
-    if (!commitManagedSetlists(replaceSetlist({ ...target, songs: reordered }), `Moved "${moved.title}" ${direction}`)) return false
+    if (!target) return false
+    const reordered = moveListItem(target.songs, from, to)
+    if (!reordered) return false
+    const moved = target.songs[from]
+    const label = Math.abs(to - from) === 1 ? (to < from ? 'up' : 'down') : `to position ${to + 1}`
+    if (!commitManagedSetlists(replaceSetlist({ ...target, songs: reordered }), `Moved "${moved.title}" ${label}`)) return false
     if (String(activeSetlistId) === String(setlistId)) {
-      if (activeSetlistSongIndex === index) setActiveSetlistSongIndex(to)
-      else if (activeSetlistSongIndex === to) setActiveSetlistSongIndex(index)
+      setActiveSetlistSongIndex(indexAfterMove(activeSetlistSongIndex, from, to))
     }
     return true
   }
+  const handleManagerMove = (setlistId: string | number, index: number, direction: 'up' | 'down') =>
+    handleManagerMoveTo(setlistId, index, direction === 'up' ? index - 1 : index + 1)
   const handleManagerRemove = (setlistId: string | number, index: number) => {
     const target = managedSetlist(setlistId)
     if (!target || index < 0 || index >= target.songs.length) return false
@@ -1827,6 +1828,7 @@ function LibraryApp() {
             onSetEntryNote={handleSetEntryNote}
             onDeleteSetlist={handleManagerDelete}
             onMoveSong={handleManagerMove}
+            onMoveSongTo={handleManagerMoveTo}
             onRemoveSong={handleManagerRemove}
             onAddSongs={handleManagerAddSongs}
             onSetlistFolderChange={handleSetlistFolderChange}
