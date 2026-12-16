@@ -9,7 +9,7 @@
 import { cyrb53, stableStringify } from './contentHash'
 import { buildVerifiedBackup, parseBackupJson, settingsFingerprint } from './jsonBackup'
 import { inspectBackupSettingsV2 } from './backupSettings'
-import { PERFORMANCE_HISTORY_KEY } from './performanceHistory'
+import { PERFORMANCE_HISTORY_KEY, sanitizePerformances, sanitizePurges } from './performanceHistory'
 import { libraryRevision, loadedLibraryRevision, readPersistedLibrary } from './syncJournal'
 import { flushLibraryStore } from './libraryStore'
 import { GTAR_APP_VERSION, GTAR_DEV_VERSION, type ActiveSongState } from '../types/gtar'
@@ -48,7 +48,14 @@ export interface LocalSnapshot {
 function readPerformanceRaw(): string | null {
   if (typeof localStorage === 'undefined') throw new Error('NO_STORAGE')
   const raw = localStorage.getItem(PERFORMANCE_HISTORY_KEY)
-  if (raw !== null) JSON.parse(raw)
+  if (raw !== null) {
+    // Valid JSON is not enough: the readers silently drop malformed records and markers, so a backup
+    // built now would omit them. Any rejected entry means local history cannot be fully compared.
+    const parsed = JSON.parse(raw) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('HISTORY_MALFORMED')
+    const { records, purged } = parsed as { records?: unknown; purged?: unknown }
+    if (sanitizePerformances(records).rejected || sanitizePurges(purged).rejected) throw new Error('HISTORY_MALFORMED')
+  }
   return raw
 }
 
