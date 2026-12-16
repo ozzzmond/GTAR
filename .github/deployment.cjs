@@ -161,6 +161,7 @@ async function bump(p, n, base, from, to, stage) {
       request.body.includes(url + '/issues/' + n),
     'Only deployment PRs may advance',
   )
+  let expected
   const head = sha(request.head.sha)
   const candidate = api('git/commits/' + head)
   assert.equal(candidate.tree.sha, tree)
@@ -179,9 +180,18 @@ async function bump(p, n, base, from, to, stage) {
     guard(p, n)
     assert.equal(tip('dev'), base)
     assert.equal(tip('main'), stage === 'bump' ? p.main : base)
-    assert(api('pulls/' + number + '/merge', { sha: head, merge_method: 'squash' }, 'PUT').merged)
+    const response = api('pulls/' + number + '/merge', { sha: head, merge_method: 'squash' }, 'PUT')
+    assert(response.merged)
+    expected = sha(response.sha)
   }
-  const merged = sha(pr().merge_commit_sha)
+  // GitHub can serve the PR before merged/merge_commit_sha settle; wait for them, never guess.
+  const merged = await wait(() => {
+    const r = pr()
+    if (!r.merged || !r.merge_commit_sha) return false
+    const value = sha(r.merge_commit_sha)
+    if (expected) assert.equal(value, expected, 'Merge SHA mismatch')
+    return value
+  })
   const result = api('git/commits/' + merged)
   assert.equal(result.tree.sha, tree)
   assert.deepEqual(
