@@ -11,6 +11,7 @@ import { buildVerifiedBackup, parseBackupJson } from '../utils/jsonBackup'
 import { GTAR_APP_VERSION, GTAR_DEV_VERSION, type ActiveSongState } from '../types/gtar'
 import { isDevEnv } from '../utils/env'
 import { checkCloudBackupStatus, readLocalSnapshot, readLocalToken, type CloudBackupCheckResult } from '../utils/cloudBackupStatus'
+import { LIBRARY_EXTERNAL_EVENT } from '../utils/libraryStore'
 import type { CloudBackupEntry, CloudStatus } from '../utils/cloudStorage/adapter'
 
 // #690 setlist sharing lives in this dialog, so it too loads only with the switch on.
@@ -142,14 +143,24 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
 
   // #794 A result is only about the data, vault and newest cloud backup it saw; any change makes it stale.
   const check = checked && checked.code === code ? checked.result : null
-  const checkStale = !!check && (localChanged || (!!backups && (check.state === 'NO_BACKUP' ? backups.length > 0 : backups[0]?.id !== check.latestId)))
+  // A result without a compared backup id (early UNVERIFIED) says nothing about the cloud, so it is never judged by the listing.
+  const cloudMoved = !!check && !!backups && (check.state === 'NO_BACKUP' ? backups.length > 0 : check.state !== 'UNVERIFIED' && backups[0]?.id !== check.latestId)
+  const checkStale = !!check && (localChanged || cloudMoved)
   useEffect(() => {
     if (!check) return
     const recheck = () => { try { if (readLocalToken() !== check.token) setLocalChanged(true) } catch { setLocalChanged(true) } }
+    // Another window's save arrives as the library's external-change event, a save in this window as its persisted event.
+    const external = () => setLocalChanged(true)
     window.addEventListener('storage', recheck)
     window.addEventListener('focus', recheck)
+    window.addEventListener('gtar-library-persisted', recheck)
+    window.addEventListener(LIBRARY_EXTERNAL_EVENT, external)
     document.addEventListener('visibilitychange', recheck)
-    return () => { window.removeEventListener('storage', recheck); window.removeEventListener('focus', recheck); document.removeEventListener('visibilitychange', recheck) }
+    return () => {
+      window.removeEventListener('storage', recheck); window.removeEventListener('focus', recheck)
+      window.removeEventListener('gtar-library-persisted', recheck); window.removeEventListener(LIBRARY_EXTERNAL_EVENT, external)
+      document.removeEventListener('visibilitychange', recheck)
+    }
   }, [check])
 
   const run = async (label: string, task: () => Promise<void>) => {
@@ -241,7 +252,8 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
     const vault = await cloud.deriveVault(code)
     const result = await checkCloudBackupStatus({
       readLocal: readLocalSnapshot,
-      listBackups: () => cloud.adapter.list(vault.id),
+      // Keep the shown listing in step with what the check saw, so a stale cached listing cannot hide a fresh result.
+      listBackups: async () => { const list = await cloud.adapter.list(vault.id); setBackups(list); return list },
       readBackup: async id => {
         const data = await cloud.adapter.download(vault.id, id)
         return data ? cloud.decryptBackup(vault, data) : null

@@ -135,3 +135,23 @@ test('#794 local token changes with library, history and settings, and the check
   await checkCloudBackupStatus(cloud([backupOfLocal()]))
   assert.equal(JSON.stringify(Object.entries(localStorage)), before)
 })
+
+test('#801 malformed performance records or purge markers are UNVERIFIED, never MATCHED', async () => {
+  localStorage.clear(); save()
+  const backup = backupOfLocal()
+  const cases = [
+    { version: 1, records: [{ id: 'bad' }], purged: [] },
+    { version: 1, records: [], purged: [{ id: '' }] },
+    { version: 1, records: 'nope', purged: [] },
+    { version: 1, records: [], purged: 'nope' },
+    [],
+    null,
+  ]
+  for (const value of cases) {
+    localStorage.setItem(PERFORMANCE_HISTORY_KEY, JSON.stringify(value))
+    const result = await checkCloudBackupStatus(cloud([backup]))
+    assert.equal(result.state, 'UNVERIFIED', JSON.stringify(value))
+  }
+  localStorage.setItem(PERFORMANCE_HISTORY_KEY, JSON.stringify({ version: 1, records: [], purged: [] }))
+  assert.equal(await stateOf(cloud([backupOfLocal()])), 'MATCHED')
+})

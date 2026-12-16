@@ -177,3 +177,49 @@ test('#689 dialog: forgetting the code keeps cloud data and the switch; turning 
   assert.equal(byTestId('cloud-backup-status').textContent, 'Off')
   await act(async () => root.unmount())
 })
+
+test('#801 status result: fresh cloud result stays visible, early UNVERIFIED is not hidden, library events invalidate', async () => {
+  localStorage.clear(); requests.length = 0; objects.clear()
+  const lib = rawContent => persistLibrary({ songs: [{ id: 'song-1', title: 'Cloud Song', artist: 'A', rawContent, isDeleted: false }], setlists: [] })
+  lib('[G]Hello')
+  settings.setCloudBackupEnabled(true)
+  const { root } = await mount()
+  const check = async () => { await act(async () => byTestId('cloud-backup-check-status').click()); await settle() }
+  try {
+    await act(async () => byTestId('cloud-backup-create-code').click())
+    await settle()
+    await act(async () => document.querySelector('input[type="checkbox"]').click())
+    await act(async () => byTestId('cloud-backup-keep-code').click())
+    await settle()
+    await act(async () => byTestId('cloud-backup-now').click())
+    await settle()
+
+    // Another device uploads while this dialog keeps its older listing: the fresh result must stay visible, again and again.
+    await act(async () => byTestId('cloud-backup-now').click())
+    await settle()
+    await check()
+    assert.equal(byTestId('cloud-backup-check-result')?.dataset.state, 'MATCHED')
+    await check()
+    assert.equal(byTestId('cloud-backup-check-result')?.dataset.state, 'MATCHED')
+
+    // A library change from another window (external event) invalidates the shown result at once.
+    await act(async () => { window.dispatchEvent(new window.CustomEvent('gtar-library-external-change', { detail: 'x' })) })
+    assert.equal(byTestId('cloud-backup-check-result'), null)
+    assert.match(byTestId('cloud-backup-check-hint').textContent, /changed since the last check/)
+
+    // A save in this window (persisted event) does too.
+    await check()
+    assert.equal(byTestId('cloud-backup-check-result')?.dataset.state, 'MATCHED')
+    lib('[A]Changed')
+    await act(async () => { window.dispatchEvent(new window.Event('gtar-library-persisted')) })
+    assert.equal(byTestId('cloud-backup-check-result'), null)
+
+    // A damaged history record is UNVERIFIED (never MATCHED), and that early result is shown although the listing is nonempty.
+    lib('[G]Hello')
+    localStorage.setItem('gtar_performance_history_v1', JSON.stringify({ version: 1, records: [{ id: 'bad' }], purged: [] }))
+    await check()
+    assert.equal(byTestId('cloud-backup-check-result')?.dataset.state, 'UNVERIFIED')
+  } finally {
+    await act(async () => root.unmount())
+  }
+})
