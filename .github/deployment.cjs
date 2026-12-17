@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict')
 const { execFileSync } = require('node:child_process')
+const { createHash } = require('node:crypto')
 const fs = require('node:fs')
 const { setTimeout: sleep } = require('node:timers/promises')
 const { git, sha, readiness, deployed } = require('./release_checks.cjs')
@@ -168,6 +169,51 @@ function replacements(base, from, to) {
     return { path, mode: '100644', type: 'blob', content: content.replaceAll(from, to) }
   })
 }
+// Reconstruct the same six-file update as GitHub's create-tree API without
+// writing objects, an index, or a worktree in the child verifier.
+function checkpointTree(p) {
+  const changes = replacements(p.dev, p.baseline, p.checkpoint.slice(1))
+  const pending = new Map(changes.map((change) => [change.path, change]))
+  function objectId(type, bytes) {
+    return createHash('sha1').update(type + ' ' + bytes.length + '\0').update(bytes).digest()
+  }
+  function visit(prefix) {
+    const tree = execFileSync('git', ['cat-file', 'tree', p.dev + ':' + prefix])
+    // Raw entries are "mode name\0" followed by a 20-byte object ID. Keep
+    // ordering, modes and all unrelated names and object IDs byte-for-byte.
+    for (let start = 0; start < tree.length;) {
+      const space = tree.indexOf(' ', start)
+      const end = tree.indexOf(0, start)
+      const idStart = end + 1
+      const next = idStart + 20
+      assert(space > start && end > space && next <= tree.length, 'Malformed pinned Git tree')
+      const mode = tree.toString('ascii', start, space)
+      const path = prefix + tree.toString('utf8', space + 1, end)
+      const change = pending.get(path)
+      if (change) {
+        assert.equal(mode, change.mode, 'Unexpected metadata file mode for ' + path)
+        objectId('blob', Buffer.from(change.content)).copy(tree, idStart)
+        pending.delete(path)
+      } else if (mode === '40000' && changes.some((c) => c.path.startsWith(path + '/'))) {
+        visit(path + '/').copy(tree, idStart)
+      }
+      start = next
+    }
+    return objectId('tree', tree)
+  }
+  const root = visit('').toString('hex')
+  assert.equal(pending.size, 0, 'Incomplete metadata paths in pinned Git tree')
+  return root
+}
+function verifyMetadataCommit(commit, base, tree) {
+  const result = api('git/commits/' + sha(commit))
+  assert.deepEqual(
+    result.parents.map((parent) => parent.sha),
+    [base],
+    'Squash parent or PR parent at ' + commit + ' must be ' + base,
+  )
+  assert.equal(result.tree?.sha, sha(tree), 'Expected metadata-only Git tree ' + tree + ' at ' + commit)
+}
 async function bump(p, n, base, from, to, stage) {
   const branch = 'chore/issue-' + n + '-dev-' + stage
   const pulls = api('pulls?state=all&base=dev&head=' + owner + ':' + branch)
@@ -211,12 +257,7 @@ async function bump(p, n, base, from, to, stage) {
   )
   let expected
   const head = sha(request.head.sha)
-  const candidate = api('git/commits/' + head)
-  assert.equal(candidate.tree.sha, tree)
-  assert.deepEqual(
-    candidate.parents.map((c) => c.sha),
-    [base],
-  )
+  verifyMetadataCommit(head, base, tree)
   if (!request.merged) {
     assert.equal(request.state, 'open')
     await ci(head, 'pull_request')
@@ -238,12 +279,7 @@ async function bump(p, n, base, from, to, stage) {
     if (expected) assert.equal(value, expected, 'Merge SHA mismatch')
     return value
   }, 'merged and merge_commit_sha on PR #' + number)
-  const result = api('git/commits/' + merged)
-  assert.equal(result.tree.sha, tree)
-  assert.deepEqual(
-    result.parents.map((c) => c.sha),
-    [base],
-  )
+  verifyMetadataCommit(merged, base, tree)
   await ci(merged, 'push')
   return { merged, link: request.html_url }
 }
@@ -502,8 +538,7 @@ async function gate(name, commit, action, expectedMain, expectedDemo) {
       pulls.length === 1 && pulls[0].merged_at && pulls[0].merge_commit_sha === commit,
       'Expected one merged dev-bump PR for #' + issue.number + ' with merge_commit_sha ' + commit,
     )
-    const squash = api('git/commits/' + commit)
-    assert.deepEqual(squash.parents.map((parent) => parent.sha), [p.dev], 'Squash parent differs from pinned dev')
+    verifyMetadataCommit(commit, p.dev, checkpointTree(p))
     await ci(commit, 'push')
     if (action === 'promote') await readiness(false, p.main, commit)
     checkRefs()

@@ -169,6 +169,11 @@ gh workflow run gtar1-release.yml --repo ozzzmond/GTAR --ref main -f phase=B
   at dev and the original main. PR list and detail reads use REST
   `2022-11-28` for `merge_commit_sha`. Missing or conflicting evidence blocks
   progress. Never infer the squash from the branch tip.
+- Before tag, fallback tag, dry-run dispatch or promotion, the controller
+  reconstructs the six metadata replacements from the pinned dev commit.
+  It hashes the resulting Git tree in memory and requires the squash tree
+  and sole parent to match. Use a full checkout with the pinned history.
+  A missing object, extra file change or mode difference blocks the gate.
 - If main already equals the verified squash, skip tagging and promotion.
   Recheck the peeled checkpoint, live PROD and main CI. Resume the baseline
   PR from that squash or verify its completed merge before A6 and closure.
@@ -222,6 +227,14 @@ the issue, local and remote tags, peeled SHA and Actions run IDs before
 retrying. A failed read-back can follow a successful write. Never overwrite
 a tag or blindly repeat a dispatch. The offline tests exercise simulated
 commands with pwsh on Linux and skip those subprocess cases without pwsh.
+
+For A4, give script 03 the exact A3 run ID from script 02. The run's
+`headSha` identifies the controller. Script 03 also reads the successful
+`plan` job log and requires a single ready record matching the controller,
+candidate SHA, PROD version and exact DEV tag name and annotated object.
+The remote tag must peel to that SHA. Missing, ambiguous or mismatched
+evidence blocks dispatch. Check Actions log access and reconcile the refs
+before running A3 again. Never substitute another run on the same main SHA.
 
 Use 01 for A2, 02 for A3, 03 for A4,
 04 for B2 or 05 for a local-only tag. For 06 use a disposable clean

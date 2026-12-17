@@ -5,7 +5,7 @@ const { open, complete, planA, authorize, green } = require('../.github/deployme
 const { state, databaseIds } = require('../.github/gtar1.cjs')
 const { schema, validateDatabase, workerVersion } = require('../.github/release_checks.cjs')
 const main = 'a'.repeat(40),
-  dev = 'b'.repeat(40)
+  dev = 'c47af38abe3828b5b2578970bdc25614b0b11fbc' // Pinned parent of the six-file #804 squash
 const plan = planA(main, dev, '1.1.18-dev.0')
 const user = { login: 'ozzzmond' }
 const issue = {
@@ -197,7 +197,7 @@ function bumpHarness({
   omitMergeSha = false,
 }) {
   const source = fs.readFileSync(__dirname + '/../.github/deployment.cjs', 'utf8')
-  const tree = 'c'.repeat(40),
+  const tree = '4dd568498e487742d4e8ff399e7d84895cfb4977', // Actual #804 Git tree
     head = 'd'.repeat(40),
     squash = 'e'.repeat(40),
     base = dev,
@@ -205,7 +205,7 @@ function bumpHarness({
   const to = plan.checkpoint.slice(1)
   let reads_ = 0,
     didMerge = false,
-    promoting = false
+    action
   const pull = (extra) => ({
     number: 804,
     user,
@@ -220,10 +220,20 @@ function bumpHarness({
     ...extra,
   })
   function execFileSync(command, args, options = {}) {
-    if (command === 'git') return args[1].includes('package-lock') ? plan.baseline + plan.baseline : plan.baseline
+    if (command === 'git') {
+      assert(['show', 'cat-file'].includes(args[0]), 'Expected read-only Git operation')
+      return require('node:child_process').execFileSync(command, args, options)
+    }
+    if (args[1] === 'user') return user.login
     if (args[1] === 'graphql') return JSON.stringify({ data: { repository: { issue: { lastEditedAt: null } } } })
     const path = args.find((a) => a.startsWith('repos/')).slice('repos/ozzzmond/GTAR/'.length)
     calls.push(path)
+    if (action && options.input) {
+      assert.equal(action, 'fallback-tag')
+      assert.equal(path, 'issues/42/comments')
+      assert.deepEqual(JSON.parse(options.input), { body: 'TAG ' + plan.checkpoint + ' ' + squash })
+      return '{}'
+    }
     const version = args[args.indexOf('-H') + 1]
     function prEvidence(fields) {
       if (version === 'X-GitHub-Api-Version: 2026-03-10') delete fields.merge_commit_sha
@@ -239,7 +249,7 @@ function bumpHarness({
     if (path === 'git/commits/' + base) return JSON.stringify({ tree: { sha: 'f'.repeat(40) } })
     if (path === 'git/commits/' + head) return JSON.stringify({ tree: { sha: tree }, parents: [{ sha: headParent }] })
     if (path === 'git/commits/' + squash)
-      return JSON.stringify({ tree: { sha: squashTree ?? tree }, parents: [{ sha: squashParent }] })
+      return JSON.stringify({ tree: squashTree === null ? null : { sha: squashTree ?? tree }, parents: [{ sha: squashParent }] })
     if (path === 'pulls/804') {
       if (merged)
         return JSON.stringify(prEvidence(pull({ state: 'closed', merged: true, merge_commit_sha: evidence })))
@@ -254,7 +264,7 @@ function bumpHarness({
     }
     if (path === 'issues/42') return JSON.stringify(issue)
     if (path.startsWith('issues?state=open')) return JSON.stringify([[issue]])
-    if (path.startsWith('git/ref/heads/')) return JSON.stringify({ object: { sha: path.endsWith('main') ? main : promoting ? squash : base } })
+    if (path.startsWith('git/ref/heads/')) return JSON.stringify({ object: { sha: path.endsWith('main') ? main : action ? squash : base } })
     if (path.startsWith('actions/runs?')) {
       const s = /head_sha=(\w+)&event=(\w+)/.exec(path)
       return JSON.stringify({
@@ -278,7 +288,7 @@ function bumpHarness({
         sha: require('../.github/release_checks.cjs').sha,
         git(cmd, remote, ref) {
           assert.equal(cmd, 'ls-remote')
-          return ref === 'refs/tags/' + plan.checkpoint ? squash + '\t' + ref + '^{}' : ''
+          return ['dispatch', 'promote'].includes(action) && ref === 'refs/tags/' + plan.checkpoint ? squash + '\t' + ref + '^{}' : ''
         },
         readiness(...args) {
           assert.deepEqual(args, [false, main, squash])
@@ -290,13 +300,32 @@ function bumpHarness({
   const { bump, gate } = new Function('require', 'module', source + '\nreturn { bump, gate }')(mock, {})
   return {
     run: () => bump(plan, 42, base, plan.baseline, to, 'bump'),
-    promote() {
-      promoting = true
-      return gate(plan.checkpoint, squash, 'promote')
+    gate(requested) {
+      action = requested
+      return gate(plan.checkpoint, squash, action)
     },
+    promote() { return this.gate('promote') },
     squash,
     calls,
   }
+}
+for (const action of ['tag', 'fallback-tag', 'dispatch', 'promote']) {
+  test(action + ' accepts the exact #804 metadata tree and checks push CI', async () => {
+    const h = bumpHarness({})
+    assert.equal(await h.gate(action), 'GATE_OK ' + action + ' ' + plan.checkpoint + ' ' + h.squash)
+    assert(h.calls.some((path) => path.startsWith('actions/runs?head_sha=' + h.squash + '&event=push')))
+    assert.equal(h.calls.includes('readiness'), action === 'promote')
+    assert.equal(h.calls.includes('issues/42/comments'), action === 'fallback-tag')
+    assert(!h.calls.includes('git/trees'))
+  })
+  test(action + ' rejects an altered or missing tree with exact merge SHA and squash parent', async () => {
+    // The #805 tree retains all six #804 changes but includes unrelated controller edits.
+    for (const squashTree of ['257701b248fc3a5e226b1cb77058aacc4619540b', null]) {
+      const h = bumpHarness({ squashTree })
+      await assert.rejects(h.gate(action), /metadata.*tree/i)
+      assert(!h.calls.some((path) => path.startsWith('actions/') || path.endsWith('/comments') || path === 'readiness'))
+    }
+  })
 }
 test('normal squash confirms the response against PR detail and checks push CI', async () => {
   const squash = 'e'.repeat(40)

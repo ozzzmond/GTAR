@@ -8,6 +8,8 @@ const path = require('node:path')
 const scripts = path.resolve(__dirname, '../docs/release/v3.4')
 const files = fs.readdirSync(scripts).filter((file) => /^0[1-8].*\.ps1$/.test(file)).sort()
 const sha = 'a'.repeat(40)
+const controllerSha = 'b'.repeat(40)
+const tagObject = 'c'.repeat(40)
 const skip = process.platform === 'win32' || !!spawnSync('pwsh', ['-Version']).error
 
 // Only fixture executables are on PATH. Even an unexpected push cannot reach a repository.
@@ -20,16 +22,42 @@ function fallback(t, failure, index = 0) {
   if (failure !== 'missing') fs.writeFileSync(controller, '')
   const script = path.join(dir, files[index])
   fs.writeFileSync(script, fs.readFileSync(path.join(scripts, files[index]), 'utf8')
-    .replace('<full reviewed current main controller SHA>', sha).replace('1.2.X', '1.2.19')
+    .replace('<verified dry-run ID>', '171').replace('<full reviewed current main controller SHA>', controllerSha).replace('1.2.X', '1.2.19')
     .replace('v1.0.X', 'v1.0.19').replace(/<(?:recorded|approved)[^>]+>/g, sha)
     .replace('v1.1.X-dev.1', 'v1.1.18-dev.1').replace('<full 40-char dev SHA>', sha))
   for (const file of fs.readdirSync(scripts).filter((f) => !/^\d/.test(f) && f.endsWith('.ps1')))
     fs.copyFileSync(path.join(scripts, file), path.join(dir, file))
+  const receipt = {
+    databaseId: 171, conclusion: 'success', event: 'workflow_dispatch', headBranch: 'main',
+    headSha: controllerSha, workflowName: 'GTAR Web PWA PROD Promotion', createdAt: new Date().toISOString(),
+    jobs: [{ name: 'plan', conclusion: 'success', databaseId: 172 },
+      ...['validate', 'promote', 'verify'].map((name) => ({ name, conclusion: 'skipped' }))],
+  }
+  const plannedTag = failure === 'wrong-tag' ? 'v1.1.17-dev.2' : 'v1.1.18-dev.1'
+  const plannedSha = failure === 'wrong-sha' ? 'd'.repeat(40) : sha
+  const plan = JSON.stringify({
+    ready: true, d1: '{}', sha: plannedSha, prod_tag: 'v1.2.19', main_sha: controllerSha,
+    refs: JSON.stringify({
+      'refs/heads/main': controllerSha, 'refs/heads/dev': plannedSha,
+      ['refs/tags/' + plannedTag]: failure === 'wrong-object' ? 'e'.repeat(40) : tagObject,
+      'refs/tags/v1.2.19': null, 'refs/tags/v1.2.18': 'f'.repeat(40),
+    }),
+  })
   for (const cmd of ['git', 'gh', 'node']) {
     fs.writeFileSync(path.join(dir, cmd), `#!/bin/sh
 echo "${cmd} $*" >> "$GTAR_REPO_PATH/calls"
 case "${cmd} $*" in
   "gh api user"*) echo ozzzmond ;;
+  "gh run view 171 "*) echo '${JSON.stringify(receipt)}' ;;
+  "gh api repos/ozzzmond/GTAR/actions/jobs/172/logs")
+    if [ "$FAIL" = missing-plan ]; then exit 0; fi
+    echo '2026-12-17T10:01:01.1234567Z ${plan}'
+    if [ "$FAIL" = ambiguous ]; then echo '2026-12-17T10:01:02.1234567Z ${plan}'; fi ;;
+  "gh api --method POST "*)
+    read -r body
+    echo "$body" >> "$GTAR_REPO_PATH/calls"
+    echo '{"workflow_run_id":173,"html_url":"run173"}' ;;
+  "gh run view 173 "*) echo '{"headSha":"${controllerSha}"}' ;;
   *"remote get-url origin"*) echo https://github.com/ozzzmond/GTAR.git ;;
   *"rev-parse --show-toplevel"*) echo "$GTAR_REPO_PATH" ;;
   *"rev-parse"*"HEAD^{tree}"*) echo ${sha}; exit 23 ;;
@@ -37,7 +65,12 @@ case "${cmd} $*" in
   *"rev-parse"*) echo ${sha} ;;
   *"hash-object"*) if [ "$FAIL" = dirty ]; then echo modified; else echo ${sha}; fi ;;
   *"ls-remote"*"refs/heads/main refs/heads/dev"*)
-    echo "${sha} refs/heads/main"
+    echo "${controllerSha} refs/heads/main"
+    if [ -f "$GTAR_REPO_PATH/retagged" ]; then
+      echo "${'e'.repeat(40)} refs/tags/v1.1.18-dev.1"
+    else
+      echo "${tagObject} refs/tags/v1.1.18-dev.1"
+    fi
     echo "${sha} refs/heads/dev"
     echo "${sha} refs/tags/v1.1.18-dev.1^{}" ;;
   *"ls-remote"*"refs/heads/dev"*)
@@ -47,6 +80,7 @@ case "${cmd} $*" in
   *"show "*"package.json"*) echo '{"version":"1.1.18-dev.1"}' ;;
   "node "*)
     if [ "$FAIL" = guard ]; then exit 19; fi
+    if [ "$FAIL" = retag ]; then : > "$GTAR_REPO_PATH/retagged"; fi
     if [ "$FAIL" != silent ]; then echo "GATE_OK $5 $3 $4"; fi ;;
 esac
 exit 0
@@ -119,4 +153,26 @@ test('07 stops on a failed tree read even when Git outputs the exact reviewed SH
   assert.match(r.stderr, /23/)
   assert.match(r.calls, /rev-parse HEAD\^\{tree\}/)
   assert.doesNotMatch(r.calls, /rev-parse HEAD\^\n|ls-remote| push /)
+})
+test('A4 accepts one successful plan for the exact candidate, annotated tag and controller', { skip }, (t) => {
+  const r = fallback(t, '', 2)
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.calls.match(/--method POST/g)?.length, 1)
+  const request = JSON.parse(r.calls.split('\n').find((line) => line.startsWith('{')))
+  assert.deepEqual(request, { ref: 'main', inputs: { dev_tag: 'v1.1.18-dev.1', expected_sha: sha, dry_run: 'false' } })
+})
+for (const failure of ['wrong-sha', 'wrong-tag', 'wrong-object', 'missing-plan', 'ambiguous']) {
+  test('A4 rejects ' + failure + ' dry-run evidence before readiness or dispatch', { skip }, (t) => {
+    const r = fallback(t, failure, 2)
+    assert.equal(r.status, 1, failure + r.stderr)
+    assert.match(r.stderr, /dry-run plan/i)
+    assert.doesNotMatch(r.calls, /^node |--method POST/m)
+  })
+}
+test('A4 refuses to dispatch if the annotated tag changes during readiness but still peels to the candidate', { skip }, (t) => {
+  const r = fallback(t, 'retag', 2)
+  assert.equal(r.status, 1, r.stderr)
+  assert.match(r.calls, /node .*deployment.cjs gate .* promote/)
+  assert.match(r.stderr, /Refs changed/)
+  assert.doesNotMatch(r.calls, /--method POST/)
 })
