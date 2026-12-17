@@ -1,9 +1,10 @@
-if (-not $env:GTAR_REPO_PATH -or -not [IO.Path]::IsPathRooted($env:GTAR_REPO_PATH)) { throw 'Configure the absolute GTAR_REPO_PATH first' }
-Set-Location -LiteralPath $env:GTAR_REPO_PATH -ErrorAction Stop
 & {
   $ErrorActionPreference = 'Stop'
-  $PSNativeCommandUseErrorActionPreference = $false
-  function Run($label) { if ($LASTEXITCODE -ne 0) { throw "FAILED: $label (exit $LASTEXITCODE)" } }
+  $PSNativeCommandUseErrorActionPreference = $true
+  if (-not $PSCommandPath) { throw 'Run the complete numbered .ps1 file. Do not paste commands.' }
+  . (Join-Path $PSScriptRoot 'fallback.ps1')
+  if (-not $env:GTAR_REPO_PATH -or -not [IO.Path]::IsPathRooted($env:GTAR_REPO_PATH)) { throw 'Configure the absolute GTAR_REPO_PATH first' }
+  Set-Location -LiteralPath $env:GTAR_REPO_PATH -ErrorAction Stop
 
   $Repo = 'ozzzmond/GTAR'
   $Tag = 'v1.1.X-dev.1'
@@ -19,26 +20,26 @@ Set-Location -LiteralPath $env:GTAR_REPO_PATH -ErrorAction Stop
   }
   if ($Sha -cnotmatch '^[0-9a-f]{40}$') { throw 'Use the approved full lowercase DEV SHA' }
   $refs = @(git ls-remote "https://github.com/$Repo.git" 'refs/heads/main' 'refs/heads/dev' "refs/tags/v$ProdVersion" "refs/tags/$Tag" "refs/tags/$Tag^{}")
-  Run 'read canonical release refs'
+  Assert-NativeSuccess 'read canonical release refs'
   $byRef = @{}
   foreach ($line in $refs) { $object, $ref = $line -split '\s+'; $byRef[$ref] = $object }
   $devCommit = $byRef["refs/tags/$Tag^{}"]
-  if (-not $devCommit) { $devCommit = $byRef["refs/tags/$Tag"] }
   if ($byRef['refs/heads/main'] -cne $ControllerSha -or $byRef['refs/heads/dev'] -cne $Sha -or
       $devCommit -cne $Sha -or $byRef.ContainsKey("refs/tags/v$ProdVersion")) {
     throw 'Controller, DEV checkpoint or prospective PROD tag state changed. Review before dispatch.'
   }
 
-  $actor = gh api user --jq '.login'; Run 'read GitHub CLI actor'
+  $actor = gh api user --jq '.login'; Assert-NativeSuccess 'read GitHub CLI actor'
   if ($actor -cne 'ozzzmond') { throw 'The owner must dispatch Phase A' }
 
+  Invoke-ReleaseGate $Tag $Sha dispatch
   $body = @{
     ref = 'main'
     inputs = @{ dev_tag = $Tag; expected_sha = $Sha; dry_run = $Mode }
   } | ConvertTo-Json -Depth 3 -Compress
   $response = $body | gh api --method POST "repos/$Repo/actions/workflows/release.yml/dispatches" `
     -H 'X-GitHub-Api-Version: 2026-03-10' --input -
-  Run 'dispatch release.yml'
+  Assert-NativeSuccess 'dispatch release.yml'
   $dispatch = $response | ConvertFrom-Json
   if (-not $dispatch.workflow_run_id -or -not $dispatch.html_url) {
     throw 'No exact run ID returned. Reconcile in GitHub Actions before any further dispatch.'
