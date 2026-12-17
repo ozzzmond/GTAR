@@ -85,8 +85,11 @@ gh workflow run gtar1-release.yml --repo ozzzmond/GTAR --ref main -f phase=A
 
 - **A0** Check open issues in GTAR. Resume the sole matching owner-created
   V3.4 issue or create one pinned to main, dev and the calculated version.
-  Preserve the JSON first line and release title. Conflicts and unrecognized
-  legacy releases require reconciliation. Keep the issue open on failure.
+  The exact title is `[Release V3.4][Phase A] X.Y.Z` with the numeric PROD
+  version alone. A suffix such as `(fresh plan)` fails validation. Leave the
+  issue body unchanged. Put evidence and corrections in comments.
+  Conflicts and unrecognized legacy releases require reconciliation.
+  Keep the issue open on failure.
 - **A1** Start at tagless `1.1.B-dev.0`. Generate the six metadata changes
   for `1.1.B-dev.1` and a deployment-only draft PR. Check the exact parent
   and tree, validation and CodeQL. Mark ready and squash only a clean PR
@@ -137,10 +140,48 @@ gh workflow run gtar1-release.yml --repo ozzzmond/GTAR --ref main -f phase=B
 
 ## Recovery and non-mutating checks
 
-Re-dispatch the same phase on current main after resolving the blocker.
-An open issue pins the original inputs. Verify any interrupted child run
-has stopped first. Never start a competing manual fallback. If main advanced
-to the checkpoint, resume verification and baseline preparation. If both
+### Phase A issue and checkpoint recovery
+
+- A0 creates at most once per run. It checks the returned issue against the
+  calculated plan and reconciles a direct read by number with the full open
+  inventory. Only missing list visibility or a direct HTTP 404 permits another
+  read. Six attempts use delays of 0, 1, 2, 4, 8 and 15 seconds. A different
+  number, owner, state, title, phase, plan or competing release stops the run.
+  Later write guards require the same evidence from both reads.
+- After a timeout, ambiguous creation response or interruption, inspect the
+  original run, direct issue and open inventory. Wait until both views agree.
+  Do not create a replacement or re-dispatch while visibility is uncertain.
+  On re-entry an empty Phase A inventory also triggers a check of the newest
+  100 issues and PRs across all states. An open release there must reconcile
+  before proceeding. A retry of the same workflow run cannot create a new
+  issue. A fresh dispatch cannot detect an issue missing from both views.
+- Preserve the original JSON pins for main, dev, baseline, checkpoint and PROD
+  version. Phase A resume and child gates require GitHub GraphQL read access
+  to the issue's `lastEditedAt`. Edited or unverifiable bodies block adoption.
+  Only a separately reconciled new release can use different pins. Never
+  rewrite a plan to fit a newer dev tip or reuse a consumed version.
+- Before re-dispatching on current main, resolve the blocker and confirm all
+  parent and child runs have stopped, including queued `release.yml` runs.
+  Use the existing issue. Do not race a manual fallback against automation.
+  Before A1 the pinned dev must still be the tagless `1.1.B-dev.0` base.
+  Recover the issue-specific `chore/issue-N-dev-bump` PR and its exact
+  single-parent squash, tree and push CI. A2 through A4 require that squash
+  at dev and the original main. PR list and detail reads use REST
+  `2022-11-28` for `merge_commit_sha`. Missing or conflicting evidence blocks
+  progress. Never infer the squash from the branch tip.
+- Before tag, fallback tag, dry-run dispatch or promotion, the controller
+  reconstructs the six metadata replacements from the pinned dev commit.
+  It hashes the resulting Git tree in memory and requires the squash tree
+  and sole parent to match. Use a full checkout with the pinned history.
+  A missing object, extra file change or mode difference blocks the gate.
+- If main already equals the verified squash, skip tagging and promotion.
+  Recheck the peeled checkpoint, live PROD and main CI. Resume the baseline
+  PR from that squash or verify its completed merge before A6 and closure.
+
+### Phase B recovery
+
+Re-dispatch the same phase on current main after resolving the blocker
+and confirming earlier runs have stopped. If both
 GTAR1 heads and the peeled tag match the reconstructed tree and parent,
 resume verification without republishing. A partial Git transaction, wrong
 parent or conflicting tag requires reconciliation. Atomic Git updates do
@@ -154,16 +195,48 @@ unknown ledger entries and mismatched schema. It never applies remote SQL
 changes. Recheck both databases after a partial migration. Never infer
 readiness from Git diff or printed output alone.
 
-For offline validation run `node --test tests/deployment.test.cjs web/tests/gtar1Export.test.cjs web/tests/prodPromotionWorkflow.test.cjs web/tests/releaseFeatureParity672.test.cjs`.
+For offline validation run `node --test tests/deployment.test.cjs tests/deploymentFallback.test.cjs web/tests/gtar1Export.test.cjs web/tests/prodPromotionWorkflow.test.cjs web/tests/releaseFeatureParity672.test.cjs`.
 The individual release and tag helpers support dry runs. **The phase workflow
 is live.** Local tests cannot verify hosted permissions or live deployments.
 
 ## Non-interactive PowerShell fallback
 
-Use the complete [numbered scripts](v3.4/) only inside the same authorized
-open phase. Set absolute `GTAR_REPO_PATH`, install Git, authenticated gh and
-Node 22.13+ or 24, supply the same scoped Cloudflare variables and replace
-the explicit identity placeholders. Use 01 for A2, 02 for A3, 03 for A4,
+Use the [numbered release scripts](v3.4/) only inside the same authorized
+open phase. Install Git, authenticated gh, Node 22.13+ or 24 and PowerShell
+(recommended 7.4+). Set absolute `GTAR_REPO_PATH` to a clean canonical GTAR
+checkout. Sync to the current remote dev SHA first using a clean clone or
+the approved fast-forward procedure in C3. Preserve local work. Fetching
+objects alone leaves stale files in place. Confirm the reviewed controller
+is installed separately on main before use.
+
+Copy the numbered file **and** [fallback.ps1](v3.4/fallback.ps1) from the
+same reviewed revision into a directory outside the checkout. Fill in the
+identity placeholders only in the copy. Supply the same scoped Cloudflare
+variables. Run the whole file as one non-interactive process, for example
+
+```powershell
+pwsh -NoProfile -NonInteractive -File ./01-transitional-a2-fallback-owner-run-dev-tag.ps1
+```
+
+Never paste individual lines or continue from a failed line. Scripts 01–07
+check the GTAR root, origin, clean state, current dev HEAD and tracked
+controller content before invoking the absolute controller path. The gate
+must exit successfully and return `GATE_OK` for the exact action, tag and
+SHA. Stop on any native failure, missing evidence or changed ref. Inspect
+the issue, local and remote tags, peeled SHA and Actions run IDs before
+retrying. A failed read-back can follow a successful write. Never overwrite
+a tag or blindly repeat a dispatch. The offline tests exercise simulated
+commands with pwsh on Linux and skip those subprocess cases without pwsh.
+
+For A4, give script 03 the exact A3 run ID from script 02. The run's
+`headSha` identifies the controller. Script 03 also reads the successful
+`plan` job log and requires a single ready record matching the controller,
+candidate SHA, PROD version and exact DEV tag name and annotated object.
+The remote tag must peel to that SHA. Missing, ambiguous or mismatched
+evidence blocks dispatch. Check Actions log access and reconcile the refs
+before running A3 again. Never substitute another run on the same main SHA.
+
+Use 01 for A2, 02 for A3, 03 for A4,
 04 for B2 or 05 for a local-only tag. For 06 use a disposable clean
 `GTAR1_REPO_PATH` and nonexistent `GTAR_RELEASE_WORK_PATH` directly under
 `GTAR_RELEASE_ROOT`. The script replaces that disposable checkout. Keep the
