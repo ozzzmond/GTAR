@@ -372,6 +372,9 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
             {check.state === 'DIFFERENT' && check.differs && check.differs.length > 0 && (
               <p data-testid="cloud-backup-check-differs" className="text-app-muted">Not the same: {check.differs.map(part => PART_WORDS[part] ?? part).join(', ')}.</p>
             )}
+            {check.localHasExtraHistory && (
+              <p data-testid="cloud-backup-check-history-note" className="text-app-muted">Only performance history is different: this device has history the backup does not have yet. Restore keeps your history on purpose, so this is expected after a restore. Back up now to include it.</p>
+            )}
             {check.reason && <p className="text-app-muted">{CHECK_REASONS[check.reason]}</p>}
             {check.latestAt && <p className="text-app-muted">Newest cloud backup: {when(check.latestAt)}</p>}
             <p className="text-app-muted">Checked {new Date(check.checkedAt).toLocaleString()} for this recovery code{isDevEnv ? ' (DEV)' : ''}.</p>

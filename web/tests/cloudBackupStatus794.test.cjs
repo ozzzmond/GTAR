@@ -165,16 +165,6 @@ test('#825 DIFFERENT says which kinds of data differ', async () => {
   assert.deepEqual(result.differs, ['songs'])
 })
 
-test('#825 extra local performance history is reported as history', async () => {
-  localStorage.clear(); save()
-  const backup = backupOfLocal()
-  const record = { id: 'p1', songId: 'song-1', songTitle: 'Song', performedAt: '2026-12-01T00:00:00.000Z' }
-  localStorage.setItem(PERFORMANCE_HISTORY_KEY, JSON.stringify({ version: 1, records: [record], purged: [] }))
-  const result = await checkCloudBackupStatus(cloud([backup]))
-  if (result.state === 'DIFFERENT') assert.deepEqual(result.differs, ['history'])
-  else assert.equal(result.state, 'UNVERIFIED')
-})
-
 test('#825 naming a backup is a label only and never changes the result', async () => {
   localStorage.clear(); save()
   const { saveBackupName, readBackupNames, pruneBackupNames } = require('../src/utils/cloudBackupSettings.ts')
@@ -187,4 +177,18 @@ test('#825 naming a backup is a label only and never changes the result', async 
   assert.deepEqual(readBackupNames(), {})
   saveBackupName('b1', 'keep'); saveBackupName('gone', 'old')
   assert.deepEqual(pruneBackupNames(['b1']), { b1: 'keep' })
+})
+
+test('#825 history added after a backup is explained, and the same history matches', async () => {
+  localStorage.clear(); save()
+  const { writePerformances } = require('../src/utils/performanceHistory.ts')
+  const rec = id => ({ id, schema: 1, performedOn: '2026-12-01', recordedAt: '2026-12-01T01:00:00.000Z', setlistId: 's1', setlistName: 'S', entries: [] })
+  writePerformances([rec('p1')])
+  const backup = backupOfLocal()
+  assert.equal(await stateOf(cloud([backup])), 'MATCHED')
+  writePerformances([rec('p2')])
+  const result = await checkCloudBackupStatus(cloud([backup]))
+  assert.equal(result.state, 'DIFFERENT')
+  assert.deepEqual(result.differs, ['history'])
+  assert.equal(result.localHasExtraHistory, true)
 })
