@@ -293,9 +293,9 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
       const vault = await cloud.deriveVault(code)
       const result = await renameInCloud(cloud.adapter, vault, { encrypt: cloud.encryptBackup, decrypt: cloud.decryptBackup }, readBackupNames(), id, text, backups.map(entry => entry.id))
       setNames(replaceBackupNames(result.names))
-      if (!result.shared) setFeedback({ type: 'info', text: 'Name saved on this device only. The cloud could not store it, so other devices will not see it yet.' })
-    } catch {
-      setFeedback({ type: 'info', text: 'Name saved on this device only. The cloud could not store it, so other devices will not see it yet.' })
+      if (!result.shared) setFeedback({ type: 'info', text: `Name saved on this device only. The cloud could not store it, so other devices will not see it yet.${result.reason ? ` (Reason: ${result.reason})` : ''}` })
+    } catch (error) {
+      setFeedback({ type: 'info', text: `Name saved on this device only. The cloud could not store it, so other devices will not see it yet. (Reason: ${error instanceof Error ? error.message : 'UNKNOWN'})` })
     }
   }
 
