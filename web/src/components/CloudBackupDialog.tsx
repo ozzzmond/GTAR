@@ -1,9 +1,9 @@
 import React, { Suspense, useEffect, useState } from 'react'
-import { CloudUpload, Copy, Eye, EyeOff, ScanSearch, Fingerprint, Inbox, KeyRound, RotateCcw, Share2 } from 'lucide-react'
+import { CircleHelp, CloudAlert, CloudCheck, CloudOff, CloudUpload, Copy, Eye, EyeOff, Fingerprint, Inbox, KeyRound, Pencil, RotateCcw, Share2 } from 'lucide-react'
 import { AppModal, AppModalSection } from './AppModal'
 import { outlinedButton, primaryButton, secondaryButton, tone } from './backupCenterUi'
 import {
-  forgetPasskeyHash, forgetRecoveryCode, readPasskeyHash, readRecoveryCode, savePasskeyHash, saveRecoveryCode, setCloudBackupEnabled, useCloudBackupEnabled,
+  forgetPasskeyHash, forgetRecoveryCode, pruneBackupNames, readBackupNames, readPasskeyHash, saveBackupName, CLOUD_BACKUP_NAME_MAX, readRecoveryCode, savePasskeyHash, saveRecoveryCode, setCloudBackupEnabled, useCloudBackupEnabled,
 } from '../utils/cloudBackupSettings'
 import { openBackupCenterWithRestore } from '../utils/backupCenter'
 import { readPersistedLibrary } from '../utils/syncJournal'
@@ -58,6 +58,13 @@ const CHECK_TEXT: Record<CloudBackupCheckResult['state'], string> = {
   UNVERIFIED: 'Unverified: GTAR could not prove whether they match.',
   NO_BACKUP: 'No backup: there is no cloud backup for this recovery code yet.',
 }
+const CHECK_LOOK: Record<CloudBackupCheckResult['state'], { Icon: typeof CloudCheck; color: string }> = {
+  MATCHED: { Icon: CloudCheck, color: 'text-emerald-400' },
+  DIFFERENT: { Icon: CloudAlert, color: 'text-amber-400' },
+  UNVERIFIED: { Icon: CircleHelp, color: 'text-slate-400' },
+  NO_BACKUP: { Icon: CloudOff, color: 'text-sky-400' },
+}
+const PART_WORDS: Record<string, string> = { songs: 'songs', setlists: 'setlists', folders: 'folders and tag colors', settings: 'settings', history: 'performance history' }
 const CHECK_REASONS: Record<string, string> = {
   PENDING_SAVE: 'A save on this device is not finished yet. Try again in a moment.',
   STALE_TAB: 'This tab is out of date because another tab changed your library. Reload GTAR, then check again.',
@@ -102,6 +109,8 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
   const [confirmForget, setConfirmForget] = useState(false)
   const [backups, setBackups] = useState<CloudBackupEntry[] | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [names, setNames] = useState<Record<string, string>>(() => readBackupNames())
+  const [renaming, setRenaming] = useState<{ id: string; text: string } | null>(null)
   const [feedback, setFeedback] = useState<Feedback>(null)
   const [listTick, setListTick] = useState(0)
   const [tab, setTab] = useState<Tab>('backup')
@@ -136,7 +145,7 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
     let cancelled = false
     void loadCloud()
       .then(async cloud => cloud.adapter.list((await cloud.deriveVault(code)).id))
-      .then(list => { if (!cancelled) setBackups(list) })
+      .then(list => { if (!cancelled) { setBackups(list); setNames(pruneBackupNames(list.map(entry => entry.id))) } })
       .catch(error => { if (!cancelled) setFeedback({ type: 'error', text: message(error) }) })
     return () => { cancelled = true }
   }, [enabled, status, code, listTick])
@@ -350,11 +359,19 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
 
       <AppModalSection title="Backup status">
         <button type="button" data-testid="cloud-backup-check-status" disabled={!!busy} className={secondaryButton} onClick={() => { void handleCheckStatus() }}>
-          <ScanSearch className="w-4 h-4" aria-hidden="true" /> {busy === 'check' ? 'Checking…' : 'Check Backup Status'}
+          <CloudCheck className="w-4 h-4 text-sky-400" aria-hidden="true" /> {busy === 'check' ? 'Checking…' : 'Check Backup Status'}
         </button>
         {check && !checkStale ? (
           <div data-testid="cloud-backup-check-result" data-state={check.state} className="space-y-1 text-xs text-app-heading">
-            <p className="font-semibold">{CHECK_TEXT[check.state]}</p>
+            <p className={`font-semibold flex items-start gap-1.5 ${CHECK_LOOK[check.state].color}`}>
+              <span data-testid="cloud-backup-check-state-icon" className="inline-flex shrink-0 mt-px">
+                {React.createElement(CHECK_LOOK[check.state].Icon, { className: 'w-4 h-4', 'aria-hidden': true })}
+              </span>
+              <span>{CHECK_TEXT[check.state]}</span>
+            </p>
+            {check.state === 'DIFFERENT' && check.differs && check.differs.length > 0 && (
+              <p data-testid="cloud-backup-check-differs" className="text-app-muted">Not the same: {check.differs.map(part => PART_WORDS[part] ?? part).join(', ')}.</p>
+            )}
             {check.reason && <p className="text-app-muted">{CHECK_REASONS[check.reason]}</p>}
             {check.latestAt && <p className="text-app-muted">Newest cloud backup: {when(check.latestAt)}</p>}
             <p className="text-app-muted">Checked {new Date(check.checkedAt).toLocaleString()} for this recovery code{isDevEnv ? ' (DEV)' : ''}.</p>
@@ -375,10 +392,45 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
           <ul data-testid="cloud-backup-list" className="space-y-2">
             {backups.map((entry, index) => (
               <li key={entry.id} className="flex items-center justify-between gap-2 text-xs text-app-heading">
-                <span className="min-w-0">
-                  <span className="block font-semibold">{when(entry.createdAt)}{index === 0 ? ' (newest)' : ''}</span>
-                  <span className="block text-app-muted">{kb(entry.size)}</span>
+                <span className="min-w-0 flex-1">
+                  {renaming?.id === entry.id ? (
+                    <form
+                      className="flex items-center gap-2"
+                      onSubmit={event => { event.preventDefault(); setNames(saveBackupName(entry.id, renaming.text)); setRenaming(null) }}
+                    >
+                      <input
+                        autoFocus
+                        data-testid="cloud-backup-name-input"
+                        aria-label="Backup name"
+                        maxLength={CLOUD_BACKUP_NAME_MAX}
+                        value={renaming.text}
+                        placeholder="Name this backup"
+                        onChange={event => setRenaming({ id: entry.id, text: event.target.value })}
+                        onKeyDown={event => { if (event.key === 'Escape') setRenaming(null) }}
+                        className="min-h-11 min-w-0 flex-1 rounded-xl bg-app-base border border-app-border px-3 text-xs text-app-heading"
+                      />
+                      <button type="submit" data-testid="cloud-backup-name-save" className={secondaryButton}>Save</button>
+                    </form>
+                  ) : (
+                    <>
+                      {names[entry.id] && <span data-testid="cloud-backup-name" className="block font-semibold break-words">{names[entry.id]}</span>}
+                      <span className={`block ${names[entry.id] ? 'text-app-muted' : 'font-semibold'}`}>{when(entry.createdAt)}{index === 0 ? ' (newest)' : ''}</span>
+                      <span className="block text-app-muted">{kb(entry.size)}</span>
+                    </>
+                  )}
                 </span>
+                {renaming?.id !== entry.id && (
+                  <button
+                    type="button"
+                    data-testid="cloud-backup-rename"
+                    aria-label={names[entry.id] ? 'Rename this backup' : 'Name this backup'}
+                    disabled={!!busy}
+                    className={secondaryButton}
+                    onClick={() => setRenaming({ id: entry.id, text: names[entry.id] ?? '' })}
+                  >
+                    <Pencil className="w-4 h-4" aria-hidden="true" />
+                  </button>
+                )}
                 <button type="button" data-testid="cloud-backup-restore" disabled={!!busy} className={secondaryButton} onClick={() => { void handleRestore(entry) }}>
                   <RotateCcw className="w-4 h-4" aria-hidden="true" /> {busy === `restore:${entry.id}` ? 'Opening…' : 'Restore…'}
                 </button>

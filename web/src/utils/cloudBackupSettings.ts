@@ -92,3 +92,36 @@ export function forgetPasskeyHash(storage: Pick<Storage, 'removeItem'> | null = 
 export function useCloudBackupEnabled(): boolean {
   return useSyncExternalStore(subscribe, () => isCloudBackupEnabled(), () => false)
 }
+
+// #825 optional custom names for saved cloud backups. Kept on this device only (a name is a label, not
+// backup content, so it never affects Check Backup Status), keyed by backup id.
+export const CLOUD_BACKUP_NAMES_KEY = 'gtar_cloud_backup_names'
+export const CLOUD_BACKUP_NAME_MAX = 60
+
+export function readBackupNames(storage: Reader | null = safeStorage()): Record<string, string> {
+  try {
+    const parsed = JSON.parse(storage?.getItem(CLOUD_BACKUP_NAMES_KEY) ?? '{}') as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {}
+    return Object.fromEntries(Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1].trim() !== ''))
+  } catch { return {} }
+}
+
+/** An empty name removes the label. Returns the saved names. */
+export function saveBackupName(id: string, name: string, storage: (Reader & Writer) | null = safeStorage()): Record<string, string> {
+  const names = readBackupNames(storage)
+  const clean = name.replace(/\s+/g, ' ').trim().slice(0, CLOUD_BACKUP_NAME_MAX)
+  if (clean) names[id] = clean
+  else delete names[id]
+  try { storage?.setItem(CLOUD_BACKUP_NAMES_KEY, JSON.stringify(names)) } catch { /* label only */ }
+  return names
+}
+
+/** Drops labels of backups that no longer exist in the list. */
+export function pruneBackupNames(liveIds: string[], storage: (Reader & Writer) | null = safeStorage()): Record<string, string> {
+  const names = readBackupNames(storage)
+  const keep = Object.fromEntries(Object.entries(names).filter(([id]) => liveIds.includes(id)))
+  if (Object.keys(keep).length !== Object.keys(names).length) {
+    try { storage?.setItem(CLOUD_BACKUP_NAMES_KEY, JSON.stringify(keep)) } catch { /* label only */ }
+  }
+  return keep
+}

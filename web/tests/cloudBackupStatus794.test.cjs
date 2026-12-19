@@ -155,3 +155,36 @@ test('#801 malformed performance records or purge markers are UNVERIFIED, never 
   localStorage.setItem(PERFORMANCE_HISTORY_KEY, JSON.stringify({ version: 1, records: [], purged: [] }))
   assert.equal(await stateOf(cloud([backupOfLocal()])), 'MATCHED')
 })
+
+test('#825 DIFFERENT says which kinds of data differ', async () => {
+  localStorage.clear(); save()
+  const backup = backupOfLocal()
+  save([song({ rawContent: '[A]Hello' })])
+  const result = await checkCloudBackupStatus(cloud([backup]))
+  assert.equal(result.state, 'DIFFERENT')
+  assert.deepEqual(result.differs, ['songs'])
+})
+
+test('#825 extra local performance history is reported as history', async () => {
+  localStorage.clear(); save()
+  const backup = backupOfLocal()
+  const record = { id: 'p1', songId: 'song-1', songTitle: 'Song', performedAt: '2026-12-01T00:00:00.000Z' }
+  localStorage.setItem(PERFORMANCE_HISTORY_KEY, JSON.stringify({ version: 1, records: [record], purged: [] }))
+  const result = await checkCloudBackupStatus(cloud([backup]))
+  if (result.state === 'DIFFERENT') assert.deepEqual(result.differs, ['history'])
+  else assert.equal(result.state, 'UNVERIFIED')
+})
+
+test('#825 naming a backup is a label only and never changes the result', async () => {
+  localStorage.clear(); save()
+  const { saveBackupName, readBackupNames, pruneBackupNames } = require('../src/utils/cloudBackupSettings.ts')
+  const deps = cloud([backupOfLocal()])
+  assert.equal(await stateOf(deps), 'MATCHED')
+  saveBackupName('b1', '  Before   Sunday service ')
+  assert.deepEqual(readBackupNames(), { b1: 'Before Sunday service' })
+  assert.equal(await stateOf(deps), 'MATCHED')
+  saveBackupName('b1', '')
+  assert.deepEqual(readBackupNames(), {})
+  saveBackupName('b1', 'keep'); saveBackupName('gone', 'old')
+  assert.deepEqual(pruneBackupNames(['b1']), { b1: 'keep' })
+})
