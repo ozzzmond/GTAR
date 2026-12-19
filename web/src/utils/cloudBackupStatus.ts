@@ -30,6 +30,8 @@ export interface CloudBackupCheckResult {
   /** Id of the newest cloud backup that was compared. */
   latestId?: string
   checkedAt: number
+  /** Only for DIFFERENT: which kinds of data are not the same. */
+  differs?: DifferingPart[]
   /** Identifies the local data and cloud identity this result is about; a change makes it stale. */
   token: string
 }
@@ -86,17 +88,28 @@ type ParsedContent = ReturnType<typeof parseBackupJson>
  * Array order is kept where order is meaningful (songs, setlists, folders); performance records and
  * purge markers are unordered sets, so they are sorted by id.
  */
-export function canonicalContent(parsed: ParsedContent): string {
+export function canonicalParts(parsed: ParsedContent): Record<DifferingPart, string> {
   const byId = <T extends { id: string }>(items: T[] | undefined) => [...(items ?? [])].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
-  return stableStringify({
-    songs: parsed.songs.map(song => { const { lastOpenedAt: _opened, ...rest } = song; void _opened; return rest }),
-    setlists: parsed.setlists,
-    folders: parsed.folders ?? [],
-    tagColors: parsed.tagColors ?? {},
-    settings: parsed.settings,
-    performances: byId(parsed.performances),
-    performancePurges: byId(parsed.performancePurges),
-  })
+  return {
+    songs: stableStringify(parsed.songs.map(song => { const { lastOpenedAt: _opened, ...rest } = song; void _opened; return rest })),
+    setlists: stableStringify(parsed.setlists),
+    folders: stableStringify({ folders: parsed.folders ?? [], tagColors: parsed.tagColors ?? {} }),
+    settings: stableStringify(parsed.settings),
+    history: stableStringify({ performances: byId(parsed.performances), performancePurges: byId(parsed.performancePurges) }),
+  }
+}
+
+export function canonicalContent(parsed: ParsedContent): string {
+  return stableStringify(canonicalParts(parsed))
+}
+
+/** Which kinds of data differ, in plain words, so a DIFFERENT result can be understood. */
+export const DIFFERING_PARTS = ['songs', 'setlists', 'folders', 'settings', 'history'] as const
+export type DifferingPart = typeof DIFFERING_PARTS[number]
+export function differingParts(a: ParsedContent, b: ParsedContent): DifferingPart[] {
+  const left = canonicalParts(a)
+  const right = canonicalParts(b)
+  return DIFFERING_PARTS.filter(part => left[part] !== right[part])
 }
 
 /** Canonical content of a backup JSON, or null when it is invalid or does not normalize the same way twice. */
@@ -161,5 +174,11 @@ export async function checkCloudBackupStatus(deps: Omit<CloudBackupCheckDeps, 'f
   if ('error' in local) return unverified('NOT_COMPARABLE')
   const cloud = canonicalFromJson(cloudJson)
   if ('error' in cloud) return unverified(cloud.error === 'INVALID' ? 'CLOUD_BACKUP_INVALID' : 'NOT_COMPARABLE')
-  return done(local.content === cloud.content ? 'MATCHED' : 'DIFFERENT')
+  if (local.content === cloud.content) return done('MATCHED')
+  const result = done('DIFFERENT')
+  try {
+    const parts = differingParts(parseBackupJson(before.json, { mode: 'replace' }), parseBackupJson(cloudJson, { mode: 'replace' }))
+    if (parts.length) result.differs = parts
+  } catch { /* the explanation is optional */ }
+  return result
 }
