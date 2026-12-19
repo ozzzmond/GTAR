@@ -247,6 +247,7 @@ New or renamed tests await a human choice of primary category.
 - [chordProSections.test.cjs](chordProSections.test.cjs)
 - [cloudBackupDialog689.test.cjs](cloudBackupDialog689.test.cjs)
 - [cloudBackupFoundation689.test.cjs](cloudBackupFoundation689.test.cjs)
+- [cloudBackupNames825.test.cjs](cloudBackupNames825.test.cjs)
 - [cloudBackupNow689.test.cjs](cloudBackupNow689.test.cjs)
 - [cloudBackupPasskey773.test.cjs](cloudBackupPasskey773.test.cjs)
 - [cloudBackupProdGtar1716.test.cjs](cloudBackupProdGtar1716.test.cjs)

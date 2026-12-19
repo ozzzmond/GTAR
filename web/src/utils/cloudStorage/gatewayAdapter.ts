@@ -54,6 +54,18 @@ export function createGatewayAdapter(fetchImpl: FetchLike = (input, init) => fet
         if (!response.ok) throw new CloudStorageError(await errorCode(response))
       },
     },
+    names: {
+      async get(vaultId) {
+        const response = await call('/backup-names', { method: 'GET', headers: vaultHeaders(vaultId) })
+        if (response.status === 404) return null
+        if (!response.ok) throw new CloudStorageError(await errorCode(response))
+        return response.arrayBuffer()
+      },
+      async put(vaultId, data) {
+        const response = await call('/backup-names', { method: 'PUT', headers: vaultHeaders(vaultId, { 'Content-Type': 'application/octet-stream' }), body: data as BodyInit })
+        if (!response.ok) throw new CloudStorageError(await errorCode(response))
+      },
+    },
     async status(): Promise<CloudStatus> {
       let response: Response
       try {

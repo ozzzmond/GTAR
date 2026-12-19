@@ -27,6 +27,13 @@ export interface CloudPasskeyStore {
   remove(credentialHash: string, vaultId: string): Promise<void>
 }
 
+/** #825 optional encrypted blob of custom backup names, one per vault. */
+export interface CloudBackupNamesStore {
+  /** Null when no names were stored yet. */
+  get(vaultId: string): Promise<ArrayBuffer | null>
+  put(vaultId: string, data: Uint8Array): Promise<void>
+}
+
 export interface CloudStorageAdapter {
   /** Stable provider id, e.g. "gtar-gateway". */
   readonly id: string
@@ -40,4 +47,6 @@ export interface CloudStorageAdapter {
   download(vaultId: string, backupId: string): Promise<ArrayBuffer | null>
   /** #773 optional; a provider without it simply offers no passkey unlock. */
   readonly passkeys?: CloudPasskeyStore
+  /** #825 optional; without it custom backup names stay on this device. */
+  readonly names?: CloudBackupNamesStore
 }
