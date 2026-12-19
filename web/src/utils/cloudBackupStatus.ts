@@ -32,6 +32,8 @@ export interface CloudBackupCheckResult {
   checkedAt: number
   /** Only for DIFFERENT: which kinds of data are not the same. */
   differs?: DifferingPart[]
+  /** Only for DIFFERENT: history is the only difference and this device has records the backup lacks (restore never removes history). */
+  localHasExtraHistory?: boolean
   /** Identifies the local data and cloud identity this result is about; a change makes it stale. */
   token: string
 }
@@ -177,8 +179,19 @@ export async function checkCloudBackupStatus(deps: Omit<CloudBackupCheckDeps, 'f
   if (local.content === cloud.content) return done('MATCHED')
   const result = done('DIFFERENT')
   try {
-    const parts = differingParts(parseBackupJson(before.json, { mode: 'replace' }), parseBackupJson(cloudJson, { mode: 'replace' }))
+    const localParsed = parseBackupJson(before.json, { mode: 'replace' })
+    const cloudParsed = parseBackupJson(cloudJson, { mode: 'replace' })
+    const parts = differingParts(localParsed, cloudParsed)
     if (parts.length) result.differs = parts
+    // #825 Restore only adds performance history, never removes it, so history written after a backup stays
+    // after a Replace. Say so, instead of leaving a Different that looks like a failed restore.
+    if (parts.length === 1 && parts[0] === 'history') {
+      const localIds = new Set((localParsed.performances ?? []).map(r => r.id))
+      const cloudIds = new Set((cloudParsed.performances ?? []).map(r => r.id))
+      const extra = [...localIds].some(id => !cloudIds.has(id))
+      const missing = [...cloudIds].some(id => !localIds.has(id))
+      if (extra && !missing && stableStringify(localParsed.performancePurges ?? []) === stableStringify(cloudParsed.performancePurges ?? [])) result.localHasExtraHistory = true
+    }
   } catch { /* the explanation is optional */ }
   return result
 }
