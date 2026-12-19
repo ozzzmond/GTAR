@@ -3,7 +3,7 @@ import { CircleHelp, CloudAlert, CloudCheck, CloudOff, CloudUpload, Copy, Eye, E
 import { AppModal, AppModalSection } from './AppModal'
 import { outlinedButton, primaryButton, secondaryButton, tone } from './backupCenterUi'
 import {
-  forgetPasskeyHash, forgetRecoveryCode, pruneBackupNames, readBackupNames, readPasskeyHash, saveBackupName, CLOUD_BACKUP_NAME_MAX, readRecoveryCode, savePasskeyHash, saveRecoveryCode, setCloudBackupEnabled, useCloudBackupEnabled,
+  forgetPasskeyHash, forgetRecoveryCode, pruneBackupNames, readBackupNames, replaceBackupNames, readPasskeyHash, saveBackupName, CLOUD_BACKUP_NAME_MAX, readRecoveryCode, savePasskeyHash, saveRecoveryCode, setCloudBackupEnabled, useCloudBackupEnabled,
 } from '../utils/cloudBackupSettings'
 import { openBackupCenterWithRestore } from '../utils/backupCenter'
 import { readPersistedLibrary } from '../utils/syncJournal'
@@ -11,6 +11,7 @@ import { buildVerifiedBackup, parseBackupJson } from '../utils/jsonBackup'
 import { GTAR_APP_VERSION, GTAR_DEV_VERSION, type ActiveSongState } from '../types/gtar'
 import { isDevEnv } from '../utils/env'
 import { checkCloudBackupStatus, readLocalSnapshot, readLocalToken, type CloudBackupCheckResult } from '../utils/cloudBackupStatus'
+import { renameInCloud, syncNames } from '../utils/cloudStorage/backupNames'
 import { LIBRARY_EXTERNAL_EVENT } from '../utils/libraryStore'
 import type { CloudBackupEntry, CloudStatus } from '../utils/cloudStorage/adapter'
 
@@ -144,8 +145,20 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
     if (!enabled || status !== 'READY' || !code) return
     let cancelled = false
     void loadCloud()
-      .then(async cloud => cloud.adapter.list((await cloud.deriveVault(code)).id))
-      .then(list => { if (!cancelled) { setBackups(list); setNames(pruneBackupNames(list.map(entry => entry.id))) } })
+      .then(async cloud => {
+        const vault = await cloud.deriveVault(code)
+        const list = await cloud.adapter.list(vault.id)
+        const ids = list.map(entry => entry.id)
+        const local = pruneBackupNames(ids)
+        // #825 names are shared through the vault when the Worker supports it; otherwise they stay on this device.
+        const synced = await syncNames(cloud.adapter, vault, { encrypt: cloud.encryptBackup, decrypt: cloud.decryptBackup }, local, ids)
+        return { list, names: synced.names }
+      })
+      .then(({ list, names: shared }) => {
+        if (cancelled) return
+        setBackups(list)
+        setNames(replaceBackupNames(shared))
+      })
       .catch(error => { if (!cancelled) setFeedback({ type: 'error', text: message(error) }) })
     return () => { cancelled = true }
   }, [enabled, status, code, listTick])
@@ -270,6 +283,21 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
     })
     setChecked({ result, code })
   })
+
+  const handleRename = async (id: string, text: string) => {
+    // Saved on this device first, so the name shows at once and survives a failed cloud write.
+    setNames(saveBackupName(id, text))
+    if (!code || !backups) return
+    try {
+      const cloud = await loadCloud()
+      const vault = await cloud.deriveVault(code)
+      const result = await renameInCloud(cloud.adapter, vault, { encrypt: cloud.encryptBackup, decrypt: cloud.decryptBackup }, readBackupNames(), id, text, backups.map(entry => entry.id))
+      setNames(replaceBackupNames(result.names))
+      if (!result.shared) setFeedback({ type: 'info', text: 'Name saved on this device only. The cloud could not store it, so other devices will not see it yet.' })
+    } catch {
+      setFeedback({ type: 'info', text: 'Name saved on this device only. The cloud could not store it, so other devices will not see it yet.' })
+    }
+  }
 
   const handleRestore = (entry: CloudBackupEntry) => run(`restore:${entry.id}`, async () => {
     if (!code) return
@@ -399,7 +427,7 @@ const CloudBackupDialog: React.FC<CloudBackupDialogProps> = ({ onClose, returnFo
                   {renaming?.id === entry.id ? (
                     <form
                       className="flex items-center gap-2"
-                      onSubmit={event => { event.preventDefault(); setNames(saveBackupName(entry.id, renaming.text)); setRenaming(null) }}
+                      onSubmit={event => { event.preventDefault(); const { id, text } = renaming; setRenaming(null); void handleRename(id, text) }}
                     >
                       <input
                         autoFocus

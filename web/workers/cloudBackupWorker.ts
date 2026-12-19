@@ -5,7 +5,8 @@
  * so this Worker and the bucket only ever hold ciphertext. A vault is addressed by an id that is also
  * derived from the recovery code; the code itself never leaves the device.
  *
- * Layout per vault: v/<vault>/h/<backupId> (bounded history) and v/<vault>/latest (copy of the newest).
+ * Layout per vault: v/<vault>/h/<backupId> (bounded history), v/<vault>/latest (copy of the newest) and
+ * v/<vault>/names (#825, one small encrypted blob of custom backup names).
  * The newest copy is replaced only after its history object is stored, so a failed upload keeps the
  * last known-good backup. Without CLOUDBACKUP_MODE=enabled, a bucket and an origin, every request
  * answers 503 DISABLED. One Worker and bucket per environment (#716): gtar-cloud-backup-dev (DEV and
@@ -32,6 +33,7 @@ export interface CloudBackupEnv {
 }
 
 export const MAX_BACKUP_BYTES = 25 * 1024 * 1024
+export const MAX_NAMES_BYTES = 16 * 1024
 export const DEFAULT_HISTORY = 5
 const MAX_HISTORY = 20
 const VAULT = /^[0-9a-f]{64}$/
@@ -135,6 +137,20 @@ export async function handleCloudBackup(request: Request, env: CloudBackupEnv, n
       const stale = history.slice(0, Math.max(0, history.length - historyLimit(env))).map(o => o.key)
       if (stale.length) await bucket.delete(stale)
       return reply({ id, size: data.byteLength, kept: Math.min(history.length, historyLimit(env)) })
+    }
+    // #825 one small encrypted blob of custom backup names per vault. Opaque to the Worker; the newest write wins.
+    if (path === '/backup-names' && request.method === 'GET') {
+      const object = await bucket.get(`${base}/names`)
+      if (!object) return reply({ error: 'NOT_FOUND' }, 404)
+      return binary(await object.arrayBuffer(), 'names')
+    }
+    if (path === '/backup-names' && request.method === 'PUT') {
+      const declared = Number(request.headers.get('Content-Length') ?? '0')
+      if (declared > MAX_NAMES_BYTES) return reply({ error: 'TOO_LARGE_OR_EMPTY', maxBytes: MAX_NAMES_BYTES }, 413)
+      const data = await request.arrayBuffer()
+      if (!data.byteLength || data.byteLength > MAX_NAMES_BYTES) return reply({ error: 'TOO_LARGE_OR_EMPTY', maxBytes: MAX_NAMES_BYTES }, 413)
+      await bucket.put(`${base}/names`, data)
+      return reply({ stored: true })
     }
     if (path === '/backups' && request.method === 'GET') {
       const history = await listHistory(bucket, vault)

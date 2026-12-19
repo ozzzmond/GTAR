@@ -125,3 +125,9 @@ export function pruneBackupNames(liveIds: string[], storage: (Reader & Writer) |
   }
   return keep
 }
+
+/** Replaces all labels (after syncing with the cloud). */
+export function replaceBackupNames(names: Record<string, string>, storage: Writer | null = safeStorage()): Record<string, string> {
+  try { storage?.setItem(CLOUD_BACKUP_NAMES_KEY, JSON.stringify(names)) } catch { /* label only */ }
+  return names
+}
