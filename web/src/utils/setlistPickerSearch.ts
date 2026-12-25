@@ -99,15 +99,41 @@ export function segmentSpaceSeparatedTitles(segment: string, allSongs: Searchabl
   return resultPhrases.length > 0 ? resultPhrases : [trimmed]
 }
 
-/** Comma- and space-separated multi-song search input → independent phrases. */
+const LIST_SEPARATORS = [
+  { re: /\r?\n/, join: '\n', test: (t: string) => /\n/.test(t) },
+  { re: /;/, join: '; ', test: (t: string) => t.includes(';') },
+  { re: /,/, join: ', ', test: (t: string) => t.includes(',') },
+]
+
+/** The separator a pasted list uses: per line, then semicolon, then comma. A paste uses one style throughout. */
+function listSeparator(rawInput: string) {
+  return LIST_SEPARATORS.find(sep => sep.test(rawInput.trim()))
+}
+
+/** Line-, semicolon-, comma- and space-separated multi-song search input → independent phrases. */
 export function parseSearchPhrases(rawInput: string, allSongs: SearchableSong[]): string[] {
   if (!rawInput.trim()) return []
-  if (!rawInput.includes(',')) return segmentSpaceSeparatedTitles(rawInput.trim(), allSongs)
+  const sep = listSeparator(rawInput)
+  if (!sep) return segmentSpaceSeparatedTitles(rawInput.trim(), allSongs)
   const phrases: string[] = []
-  for (const segment of rawInput.split(',').map(s => s.trim()).filter(Boolean)) {
+  for (const segment of rawInput.trim().split(sep.re).map(s => s.trim()).filter(Boolean)) {
     for (const sp of segmentSpaceSeparatedTitles(segment, allSongs)) {
       if (!phrases.some(p => p.toLowerCase() === sp.toLowerCase())) phrases.push(sp)
     }
   }
   return phrases
+}
+
+/**
+ * #839: after a song is picked, drop only the search entries that match it and keep the rest of the pasted list,
+ * in the same separator style (per line, semicolon, comma or spaces).
+ */
+export function removePickedSearchText(rawInput: string, picked: SearchableSong, allSongs: SearchableSong[]): string {
+  if (!rawInput.trim()) return ''
+  const sep = listSeparator(rawInput)
+  const entries = sep
+    ? rawInput.trim().split(sep.re).map(s => s.trim()).filter(Boolean)
+    : segmentSpaceSeparatedTitles(rawInput.trim(), allSongs)
+  const kept = entries.filter(entry => !songMatchesPhrase(picked, entry))
+  return kept.join(sep ? sep.join : ' ')
 }
