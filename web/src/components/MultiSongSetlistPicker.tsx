@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { AlertCircle, Check, Music, Search, X } from 'lucide-react'
 import type { ActiveSongState, WebSetlist } from '../types/gtar'
-import { parseSearchPhrases, songMatchesPhrase } from '../utils/setlistPickerSearch'
+import { parseSearchPhrases, removePickedSearchText, songMatchesPhrase } from '../utils/setlistPickerSearch'
 import { formatTempoLabel } from '../utils/chordProMetadata'
 import { trapTab } from '../utils/focusTrap'
 
@@ -82,8 +82,9 @@ export const MultiSongSetlistPicker: React.FC<MultiSongSetlistPickerProps> = ({
     const adding = !selectedSongIds.includes(id)
     setSelectedSongIds(prev => (prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id]))
     if (adding) {
-      // A pick finishes the search: drop the typed text so the full list returns; chips stay.
-      setInputValue('')
+      // #839: drop only the entries matching the picked song; the rest of the pasted list stays.
+      const picked = songMap.get(id)
+      if (picked) setInputValue(prev => removePickedSearchText(prev, picked, songs))
       setActiveHighlightIndex(-1)
       inputRef.current?.focus()
     }

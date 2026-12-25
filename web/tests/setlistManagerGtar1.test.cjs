@@ -17,7 +17,7 @@ const React = require('react')
 const { act } = React
 const { createRoot } = require('react-dom/client')
 const { MultiSongSetlistPicker } = require('../src/components/MultiSongSetlistPicker.tsx')
-const { songMatchesPhrase, segmentSpaceSeparatedTitles, parseSearchPhrases } = require('../src/utils/setlistPickerSearch.ts')
+const { songMatchesPhrase, segmentSpaceSeparatedTitles, parseSearchPhrases, removePickedSearchText } = require('../src/utils/setlistPickerSearch.ts')
 const { SetlistManager } = require('../src/components/SetlistManager.tsx')
 
 const song = (id, title, artist, key, tags = [], bpm = '') => ({
@@ -175,20 +175,30 @@ test('PICKER_SELECTION: checkbox rows, count, selection order kept across filter
   assert.deepEqual(calls, [['song-3', 'song-4', 'song-2']], 'one add, in selection order')
 })
 
-test('PICKER_CLEAR_AFTER_PICK: picking a song clears the typed text, keeps the chip and selection', async () => {
+test('PICKER_CLEAR_AFTER_PICK: picking a song removes only its own search entry, keeps chip and selection', async () => {
   await mount(MultiSongSetlistPicker, pickerProps())
-  const input = $('#multi-song-search-input')
   const total = options().length
-  await type(input, 'Leonard')
+  await type($('#multi-song-search-input'), 'Leonard')
   assert.ok(options().length < total)
   await click(options().find(el => el.textContent.includes('Leonard Cohen')))
-  assert.equal($('#multi-song-search-input').value, '', 'typed text cleared after pick')
+  assert.equal($('#multi-song-search-input').value, '', 'single search fully consumed by its pick')
   assert.equal(options().length, total, 'full list returns')
   assert.match(document.body.textContent, /1 song selected/)
   await type($('#multi-song-search-input'), 'Leonard')
   await click(options().find(el => el.textContent.includes('Leonard Cohen')))
   assert.equal($('#multi-song-search-input').value, 'Leonard', 'un-picking keeps typed text')
 })
+
+for (const [name, joined, rest] of [
+  ['comma', 'Leonard, Eagles, Amazing Grace', 'Eagles, Amazing Grace'],
+  ['semicolon', 'Leonard; Eagles; Amazing Grace', 'Eagles; Amazing Grace'],
+  ['per line', 'Leonard\nEagles\nAmazing Grace', 'Eagles\nAmazing Grace'],
+]) {
+  test(`PICKER_KEEP_PASTED_LIST (${name}): picking one song removes only its entry`, async () => {
+    const songs = [{ title: 'Hallelujah', artist: 'Leonard Cohen' }, { title: 'Hotel California', artist: 'Eagles' }, { title: 'Amazing Grace', artist: 'John Newton' }]
+    assert.equal(removePickedSearchText(joined, songs[0], songs), rest)
+  })
+}
 
 test('PICKER_DUPLICATES: songs already in the setlist are marked and cannot be added again', async () => {
   const calls = []
