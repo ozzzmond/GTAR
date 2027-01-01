@@ -22,7 +22,7 @@
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",
-    "chordsheetjs": "^18.0.0",
+    "chordsheetjs": "^18.0.1",
     "jsqr": "^1.4.0",
     "lucide-react": "^1.94.0",
     "qrcode": "^1.5.4",
