@@ -2,7 +2,7 @@ import React, { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, ChevronDown, ChevronRight, Folder, FolderPlus, MoreHorizontal } from 'lucide-react'
 import type { SetlistFolder, WebSetlist } from '../types/gtar'
-import { buildFolderTree, countFolderSetlists, validateFolderParentChange, type FolderTreeNode } from '../utils/folders'
+import { buildFolderTree, getFolderSetlists, validateFolderParentChange, type FolderTreeNode } from '../utils/folders'
 import { generateUUID } from '../utils/uuid'
 
 interface Props {
@@ -36,7 +36,7 @@ export function ExplorerFolderTree({ folders, setlists, selectedId, onSelect, on
         onDoubleClick={() => { if (onSave) edit(folder) }} onKeyDown={event => { if (onSave && event.key === 'F2') { event.preventDefault(); edit(folder) } }} aria-current={selectedId === folder.id ? 'page' : undefined} onClick={() => onSelect(folder.id)}
         className={`flex min-h-[42px] h-[42px] min-w-0 flex-1 items-center gap-2 rounded-xl sm:rounded-lg px-1 max-sm:px-2 max-sm:h-(--control-h) max-sm:min-h-(--control-h) text-left ${selectedId === folder.id ? 'bg-app-action text-app-on-action' : 'text-app-text hover:bg-app-surface'}`}>
         <Folder className="h-4 w-4 shrink-0" /><span className="truncate">{folder.name}</span>
-        <span className="ml-auto max-sm:shrink-0 max-sm:rounded-full max-sm:border max-sm:border-current max-sm:px-2 max-sm:py-1 max-sm:text-xs max-sm:leading-none">{countFolderSetlists(folders, setlists, folder.id)}</span>
+        <span className="ml-auto max-sm:shrink-0 max-sm:rounded-full max-sm:border max-sm:border-current max-sm:px-2 max-sm:py-1 max-sm:text-xs max-sm:leading-none">{getFolderSetlists(folders, setlists, folder.id).length}</span>
       </button>
       {onSave && <button type="button" className={button} aria-label={`Folder actions for ${folder.name}`} onClick={() => edit(folder)}><MoreHorizontal className="h-4 w-4 max-sm:size-5" aria-hidden="true" /></button>}
     </div>

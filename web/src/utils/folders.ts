@@ -31,9 +31,9 @@ export function getFolderDescendantIds(folders: SetlistFolder[], folderId: strin
   return found
 }
 /** Setlists in this folder and every subfolder under it, excluding trashed ones. */
-export function countFolderSetlists(folders: SetlistFolder[], setlists: WebSetlist[], folderId: string): number {
+export function getFolderSetlists(folders: SetlistFolder[], setlists: WebSetlist[], folderId: string): WebSetlist[] {
   const ids = getFolderDescendantIds(folders, folderId).add(folderId)
-  return setlists.filter(list => !list.isDeleted && list.folderId && ids.has(list.folderId)).length
+  return setlists.filter(list => !list.isDeleted && !!list.folderId && ids.has(list.folderId))
 }
 /** Delete only this folder; retain every setlist and lift children to its parent. */
 export function deleteSetlistFolder(folders: SetlistFolder[], setlists: WebSetlist[], id: string) {

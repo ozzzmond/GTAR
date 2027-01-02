@@ -47,6 +47,7 @@ import { extractShareToken, validateSharedSetlistPayload, type SharedSetlistPayl
 import { SongStatusBadge } from './SongStatusBadge'
 import { SwipeableActionCard } from './SwipeableActionCard'
 import type { ActiveSongState, WebSetlist, SetlistFolder } from '../types/gtar'
+import { getFolderSetlists } from '../utils/folders'
 import { useOptionalGoogleAuth } from '../utils/authContext'
 import { getStoredSessionStatus } from '../utils/googleAuth'
 
@@ -559,7 +560,7 @@ export const SongbookHomeView: React.FC<SongbookHomeViewProps> = ({
   // Filter setlists by search query (matching setlist name or tracks inside setlist)
   const filteredSetlists = useMemo(() => {
     const q = searchQuery.toLowerCase().trim()
-    const scoped = currentView.type === 'FOLDER' ? activeSetlists.filter(list => list.folderId === currentView.folderId) : currentView.type === 'UNFILED_SETLISTS' ? activeSetlists.filter(list => !list.folderId || !folders.some(folder => folder.id === list.folderId)) : activeSetlists
+    const scoped = currentView.type === 'FOLDER' ? getFolderSetlists(folders, activeSetlists, currentView.folderId) : currentView.type === 'UNFILED_SETLISTS' ? activeSetlists.filter(list => !list.folderId || !folders.some(folder => folder.id === list.folderId)) : activeSetlists
     if (!q) return scoped
     return scoped.filter((sl) => {
       const matchName = sl.name.toLowerCase().includes(q)
