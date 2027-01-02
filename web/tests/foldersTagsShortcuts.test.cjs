@@ -13,6 +13,16 @@ test('folder hierarchy rejects self, descendant and missing parents; delete unfi
   assert.equal(result.folders[0].parentId, null)
   assert.equal(result.setlists.length, 1)
 })
+test('folder list and count include nested setlists once, and follow moves and trashing', () => {
+  const nested = [...tree, { id: 'c', name: 'C', parentId: 'b' }, { id: 'd', name: 'D', parentId: null }]
+  const set = (id, folderId, isDeleted) => ({ id, name: id, folderId, isDeleted, songs: [] })
+  const count = (lists, id) => folders.getFolderSetlists(nested, lists, id).length
+  const lists = [set('s1', 'b'), set('s2', 'c'), set('s3', 'c'), set('s4', null), set('s5', 'b', true)]
+  assert.deepEqual(['a', 'b', 'c', 'd'].map(id => count(lists, id)), [3, 3, 2, 0])
+  assert.deepEqual(folders.getFolderSetlists(nested, lists, 'a').map(list => list.id), ['s1', 's2', 's3'])
+  assert.equal(count([...lists, set('s6', 'a')], 'a'), 4)
+  assert.equal(count(lists.map(list => list.id === 's2' ? { ...list, folderId: 'd' } : list), 'a'), 2)
+})
 test('legacy shortcuts upgrade once, retain unmatched entries, and resolve library edits by id', () => {
   const s = require('../src/utils/setlistSongs.ts')
   const songs = h.library(2, 0).songs.map((song, i) => ({...song, id:`song-${i}`, title:'Same', artist:i ? 'B' : 'A'}))
